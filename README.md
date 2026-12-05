@@ -7,8 +7,8 @@
 ## Install
 
 - **F-Droid**: Install from F-Droid *(pending listing under `io.github.introbird.classtrack`)*.
-- **GitHub Releases**: Download the latest signed APK from [**GitHub Releases**](https://github.com/introbird/ClassTrack/releases).
-- **Obtainium**: Track releases directly from `https://github.com/introbird/ClassTrack`.
+- **GitHub Releases**: Download the latest signed APK from [**GitHub Releases**](https://github.com/shengdaana/ClassTrack/releases).
+- **Obtainium**: Track releases directly from `https://github.com/shengdaana/ClassTrack`.
 
 ---
 

@@ -1003,12 +1003,12 @@ fun SettingsScreen(
                         icon = Icons.Default.Code,
                         iconTint = theme.seminarAccent,
                         title = "Source code on GitHub",
-                        subtitle = "github.com/introbird/ClassTrack",
+                        subtitle = "github.com/shengdaana/ClassTrack",
                         showChevron = true,
                         onClick = {
                             ExternalLinkOpener.openWebLink(
                                 context = context,
-                                rawUrl = "https://github.com/introbird/ClassTrack",
+                                rawUrl = "https://github.com/shengdaana/ClassTrack",
                                 onNotice = { msg -> viewModel.showNotice(msg) }
                             )
                         },

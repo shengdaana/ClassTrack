@@ -2,7 +2,7 @@
 
 ## Reporting a Vulnerability
 
-If you discover a security issue in ClassTrack (for example, around HTTPS feed fetching, URL validation, redirect handling, CSV parsing, or local storage), please report it responsibly by opening a private security advisory on GitHub at **https://github.com/introbird/ClassTrack/security/advisories/new** rather than filing a public issue with exploit details.
+If you discover a security issue in ClassTrack (for example, around HTTPS feed fetching, URL validation, redirect handling, CSV parsing, or local storage), please report it responsibly by opening a private security advisory on GitHub at **https://github.com/shengdaana/ClassTrack/security/advisories/new** rather than filing a public issue with exploit details.
 
 Please include:
 - A clear description of the issue and the steps to reproduce it

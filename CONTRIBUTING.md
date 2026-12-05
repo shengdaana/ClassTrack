@@ -7,7 +7,7 @@ Thanks for helping improve **ClassTrack**!
 1. Install **JDK 21** and the Android SDK (compile/target SDK 36, minSdk 24).
 2. Clone the repository:
    ```bash
-   git clone https://github.com/introbird/ClassTrack.git
+   git clone https://github.com/shengdaana/ClassTrack.git
    cd ClassTrack
    ```
 3. Run unit tests and debug builds locally:
