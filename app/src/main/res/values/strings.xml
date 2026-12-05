@@ -1,0 +1,9 @@
+<resources>
+    <string name="app_name">ClassTrack</string>
+    <string name="widget_today_label">Today</string>
+    <string name="widget_today_description">Current or next class and your progress through today.</string>
+    <string name="widget_due_soon_label">Due soon</string>
+    <string name="widget_due_soon_description">Your nearest pending assignments and deadlines.</string>
+    <string name="widget_exam_countdown_label">Exam countdown</string>
+    <string name="widget_exam_countdown_description">Days left until your next announced assessment.</string>
+</resources>

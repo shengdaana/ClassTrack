@@ -1,0 +1,6 @@
+{
+  "name": "ClassTrack",
+  "description": "Open-source academic schedule, assessment, assignment, and offline notification companion featuring Day, Week, and Month timetable views, roll-number batch setup, and live CSV schedule feeds.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

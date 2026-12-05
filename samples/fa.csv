@@ -1,0 +1,4 @@
+id,date,startTime,endTime,subject,title,syllabus,venue,batch,replaces,kind
+fa_math_2027,2027-03-03,09:00,10:30,Mathematics,Unit 1 Assessment,Eigenvalues; Vector spaces; Differential equations,Exam Hall 1,,yes,Quiz
+fa_comp_2027,2027-03-17,14:00,15:30,Computer Lab,Programming Checkpoint 1,Recursion; Hash maps; File I/O,Computer Lab 1,A1|A2,no,Lab Exam
+fa_phys_2027,2027-04-08,10:15,11:45,Physics,Midterm Written Exam,Newtonian mechanics; Gauss law; Faraday induction,Exam Hall 2,,yes,Midterm

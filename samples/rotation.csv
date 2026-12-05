@@ -1,0 +1,5 @@
+id,startDate,endDate,batch,department,startTime,endTime,days,topic,faculty,venue
+rot_comp_a1,2027-02-01,2027-03-13,A1,Computer Lab,14:00,16:00,MON|WED,Data Structures & Shell Scripting,Dr. R. Sen,Computer Lab 1
+rot_chem_a2,2027-02-01,2027-03-13,A2,Chemistry Posting,14:00,16:00,TUE|THU,Titration & Spectroscopy Lab,Prof. S. Nair,Chemistry Lab B
+rot_comp_b1,2027-03-15,2027-04-24,B1,Computer Lab,14:00,16:00,MON|WED,Data Structures & Shell Scripting,Dr. R. Sen,Computer Lab 1
+rot_chem_b2,2027-03-15,2027-04-24,B2,Chemistry Posting,14:00,16:00,TUE|THU,Titration & Spectroscopy Lab,Prof. S. Nair,Chemistry Lab B

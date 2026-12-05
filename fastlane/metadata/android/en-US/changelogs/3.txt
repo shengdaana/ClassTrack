@@ -1,0 +1,5 @@
+* Initial public open-source release (v1.0.0) under GPL-3.0
+* Supports Day, Week, Month, Assignments, and Planner views with horizontal tab swiping
+* Added HTTPS manifest feeds and multi-file offline CSV import
+* Added step-by-step first-setup progress screen and batched database sync
+* Added assessment syllabus sheets, announcements, home screen widgets, and four themes

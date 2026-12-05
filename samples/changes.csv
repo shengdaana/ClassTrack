@@ -1,0 +1,4 @@
+id,date,startTime,endTime,action,subject,topic,faculty,venue,eventType,batch,note
+chg_101,2027-02-10,09:00,10:00,replace,Mathematics,Applied Linear Algebra Workshop,Dr. P. Iyer,Main Auditorium,SEMINAR,,Visiting speaker session
+chg_102,2027-02-15,14:00,16:00,cancel,,,,,,A1,Lab workstation maintenance
+chg_103,2027-02-19,16:00,17:00,add,Mathematics,Problem Solving Clinic,Prof. K. Rao,Room 204,LECTURE,,Optional problem clinic

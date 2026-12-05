@@ -1,11 +1,69 @@
-<div align="center">
+# ClassTrack
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+**ClassTrack** is an open-source (GPL-3.0) Android timetable, assignment, assessment, and campus-notice companion built with Kotlin, Jetpack Compose, Material 3, and Room (`io.github.introbird.classtrack`). Load your cohort's schedule from public HTTPS CSV feeds or local CSV files—with zero accounts, zero analytics, and zero institution lock-in.
 
-  <h1>Built with AI Studio</h2>
+---
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+## Install
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+- **F-Droid**: Install from F-Droid *(pending listing under `io.github.introbird.classtrack`)*.
+- **GitHub Releases**: Download the latest signed APK from [**GitHub Releases**](https://github.com/introbird/ClassTrack/releases).
+- **Obtainium**: Track releases directly from `https://github.com/introbird/ClassTrack`.
 
-</div>
+---
+
+## Features
+
+- **Universal HTTPS Feeds & Offline CSV Import**: Paste a single `https://` manifest CSV URL during onboarding (including Google Sheets share links) or import `.csv` files directly from device storage using Android's system document picker.
+- **Step-by-Step Setup & Fast Sync**: Live progress screen (`Checking your link` → `Downloading feeds` → `Building your schedule` → `Done`) with cancellation, retry, diagnostic reporting, and single-transaction Room updates.
+- **Patterns, Rotations & Non-Destructive Changes**: Supports dated `timetable` sheets, weekly/biweekly `pattern` rules, batch `rotation` blocks, and dynamic `changes` (`replace`, `cancel`, `add`) overlaid cleanly while preserving local user edits.
+- **Assessments & Floating Syllabus Dialogs**: Subject-hashed assessment cards show custom exam `kind` badges (`Quiz`, `Midterm`, `Lab Exam`, etc.), quick `"View syllabus"` floating dialogs, unwrapped time ranges, countdowns, and per-exam notification toggles.
+- **Assignments & Announcements With Clickable Links**: Feed announcements and assignments support `https://` attachment links with optional custom names (`attachment_labels` / `attachmentLabels`), clean host-and-path fallback labels, and clipboard fallback if no handler is available.
+- **Dedicated Personal Reminders**: **Planner → My reminders** stores personal reminders in a dedicated Room table with one-time, daily, or weekly repeat rules—kept separate from class timetable slots and widgets.
+- **Fluid Navigation, Themes & Widgets**: Horizontal swiping across **Schedule (Day)**, **Assignments**, and **Planner**, plus Week (grid & list), Month calendar, animated date strip (`Mon`–`Sun`), four built-in themes (**Classic Light**, **Classic Dark**, **Citrus Pop**, **Ocean Dusk**), and three home screen widgets (**Today**, **Due soon**, **Exam countdown**).
+
+---
+
+## Setting Up Feeds (For Students & Cohort Admins)
+
+1. Check the complete CSV schema reference in [`docs/FEED_FORMATS.md`](./docs/FEED_FORMATS.md) (and [`docs/TIMETABLE_CSV_FORMAT.md`](./docs/TIMETABLE_CSV_FORMAT.md) for standalone timetable imports).
+2. Try out or adapt the ready-to-import 10-file 2027 `Class A` sample pack in [`samples/`](./samples/) (`manifest`, `batches`, `timetable`, `pattern`, `rotation`, `changes`, `fa`, `noclass`, `announcements`, `assignments`).
+3. Cohort maintainers can host published Google Sheets CSV tabs or static HTTPS CSV files—an optional companion admin tool is also available to prepare and validate feed sheets without editing raw CSV columns manually.
+4. On first launch (or in **Settings → Updates**), paste your `https://` manifest URL or choose **Load CSV files from device**.
+
+---
+
+## Permissions
+
+ClassTrack requests only the minimum Android permissions needed for core functionality:
+
+| Permission | Why It Is Requested | Optional? |
+|---|---|---|
+| `android.permission.INTERNET` | Fetch the `https://` manifest and CSV feeds configured by the user. | Normal install-time permission (used only for configured feed URLs) |
+| `android.permission.POST_NOTIFICATIONS` | Deliver upcoming class alerts, personal reminders, assignment deadlines, assessments, announcements, and schedule changes (Android 13+). | Yes — requested only if you enable notifications |
+| `android.permission.RECEIVE_BOOT_COMPLETED` | Re-schedule local reminders cleanly after your phone reboots. | Normal install-time permission |
+
+- **Zero Storage Permissions**: Offline CSV import and attachment picking use Android's zero-permission system Document Picker (`OPEN_DOCUMENT`).
+- **Privacy & Security**: `android:allowBackup="false"`, cleartext HTTP blocked (`usesCleartextTraffic="false"`), and no telemetry or user accounts. See [`SECURITY.md`](./SECURITY.md).
+
+---
+
+## Building From Source
+
+Requires **JDK 21** and Android SDK 36. Debug and release builds work cleanly without signing secrets (release outputs are signed when keystore environment variables are supplied in CI or locally):
+
+```bash
+./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease
+./gradlew :app:testDebugUnitTest
+```
+
+See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for architecture/migration rules and [`docs/DEPENDENCIES.md`](./docs/DEPENDENCIES.md) for bundled open-source libraries.
+
+---
+
+## License
+
+Copyright (C) 2026 IntroBird
+
+ClassTrack is free software licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [`LICENSE`](./LICENSE) for the full license text.

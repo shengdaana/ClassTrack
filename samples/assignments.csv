@@ -1,0 +1,4 @@
+id,subject,class_date,text,teacher,deadline,posted_by,attachment_urls,attachment_labels,batch
+asg_2027_1,Mathematics,2027-02-01,Solve linear transformation exercises 1-6.,Prof. K. Rao,2027-02-12,Prof. K. Rao,https://example.org/classtrack/2027/math-sheet1.pdf,Linear Algebra Sheet 1,
+asg_2027_2,Computer Lab,2027-02-08,Submit shell script automation report before Wednesday lab.,Dr. R. Sen,2027-02-15,Lab Instructors,https://example.org/classtrack/2027/lab1.pdf|https://example.org/classtrack/2027/rubric,Lab Sheet|,A1
+asg_2027_3,Chemistry,2027-02-18,Complete spectroscopy calibration worksheet and chart.,Prof. S. Nair,2027-03-02,Prof. S. Nair,https://example.org/classtrack/2027/chem-lab2.pdf,,

@@ -1,0 +1,4 @@
+id,date,title,body,posted_by,attachment_urls,attachment_labels,pinned,expires,batch
+ann_2027_01,2027-01-25,Computer Lab Badges Ready,Collect your lab access badges from Room 102 between 10:00 and 15:00.,Class A Coordinator,https://example.org/classtrack/2027/lab-guide.pdf,Lab Badge Guide,yes,2027-06-01,A
+ann_2027_02,2027-02-04,Extended Library Hours,Central library stays open until 22:00 Monday through Saturday.,Academic Office,https://example.org/classtrack/2027/library-hours,,no,2027-06-30,
+ann_2027_03,2027-03-01,Chemistry & Computer Lab Safety Notes,Review safety checklists and grading rubrics before Week 7 lab exams.,Lab Instructors,https://example.org/classtrack/2027/lab-rubric.pdf|https://example.org/classtrack/2027/safety-notes.pdf,Lab Rubric|Safety Notes,yes,2027-06-30,A1|B1

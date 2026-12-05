@@ -1,0 +1,15 @@
+type,col1,col2,col3,col4,col5
+program,CLASS_A_2027,Class A · Spring 2027,available,,
+program,CLASS_A_FALL_2027,Class A · Fall 2027,coming_soon,,
+batch,CLASS_A_2027,A1,A,1,25
+batch,CLASS_A_2027,A2,A,26,50
+batch,CLASS_A_2027,B1,B,51,75
+batch,CLASS_A_2027,B2,B,76,100
+pattern,CLASS_A_2027,1,https://example.org/classtrack/2027/pattern.csv,Core
+rotation,CLASS_A_2027,1,https://example.org/classtrack/2027/rotation.csv,Labs
+timetable,*,1,https://example.org/classtrack/2027/timetable.csv,Campus
+changes,CLASS_A_2027,1,https://example.org/classtrack/2027/changes.csv,Weekly
+fa,CLASS_A_2027,1,https://example.org/classtrack/2027/fa.csv,Assessments
+noclass,*,1,https://example.org/classtrack/2027/noclass.csv,Holidays
+announcement,*,1,https://example.org/classtrack/2027/announcements.csv,Notices
+assignment,CLASS_A_2027,1,https://example.org/classtrack/2027/assignments.csv,Coursework

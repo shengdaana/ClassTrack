@@ -1,0 +1,6 @@
+id,date,startTime,endTime,subject,topic,faculty,venue,eventType,seriesId,color,batch,tag
+tt_orient_2027,2027-01-18,09:00,10:30,English,Spring Term Orientation & Lab Briefing,Dr. M. Bose,Main Auditorium,SEMINAR,,,,
+tt_chem_guest_2027,2027-02-05,11:30,12:30,Chemistry,Polymer Science Guest Lecture,Dr. N. Patel,Lecture Hall 3,LECTURE,,,,
+tt_hack_2027,2027-02-20,17:30,20:30,Computer Lab,Campus Code Sprint,,Innovation Hall,SEMINAR,,#7C4DFF,,competition
+tt_music_2027,2027-03-12,18:00,20:00,English,Spring Acoustic Showcase,,Open Amphitheatre,SEMINAR,,#EC4899,,music
+tt_sports_2027,2027-04-03,08:00,12:00,Physics,Inter-Class Track Meet,,University Ground,SEMINAR,,#10B981,,sports

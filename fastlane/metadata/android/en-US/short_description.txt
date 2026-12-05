@@ -1,0 +1,1 @@
+Timetables, assignments, and offline class reminders from CSV feeds.

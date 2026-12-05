@@ -1,0 +1,18 @@
+ClassTrack is an open-source schedule, assignment, assessment, and campus-notice companion for students.
+
+Load your cohort's timetable from a public HTTPS manifest CSV link or pick local CSV files directly from device storage without any account, login, or tracking.
+
+Features:
+* Day, Week (grid and list), Month, Assignments, and Planner views
+* Animated horizontal swipe navigation and scrollable date strip
+* Supports explicit timetables, compact recurring patterns, block rotations, and non-destructive schedule change overlays
+* Roll-number-to-batch mapping and manual batch selection
+* Formative assessment cards with subject-based theme colors and syllabus sheets
+* Assignment checklists per subject with deadlines and local file attachments
+* University, college, and exam closure day support with configurable precedence
+* Offline scheduled notifications for classes, personal events, deadlines, assessments, announcements, and upcoming schedule changes
+* Three home screen widgets (Today, Due Soon, Exam Countdown)
+* Four built-in Material 3 themes (Classic Light, Classic Dark, Citrus Pop, Ocean Dusk)
+
+Privacy:
+ClassTrack collects no analytics or telemetry, stores all schedules locally on your device, and only connects to the HTTPS feed links you explicitly configure.

@@ -1,0 +1,5 @@
+id,startDate,endDate,title,type,notes
+nc_spring_2027,2027-03-22,2027-03-26,Spring Mid-Term Recess,university,Campus closed for mid-semester break
+nc_founders_2027,2027-04-14,2027-04-14,Founders Day,college,Regular teaching suspended
+nc_midterm_2027,2027-04-26,2027-04-30,Midterm Assessment Block,exam,Written evaluations in morning slots
+nc_overlap_univ_2027,2027-04-28,2027-04-28,Annual Convocation Holiday,university,University-wide closure overrides exam block

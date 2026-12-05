@@ -1,0 +1,4 @@
+id,weekday,startTime,endTime,subject,startDate,endDate,topic,faculty,venue,eventType,batch,everyNWeeks,weeksOn,skipDates,tag
+pat_math,MON|WED|FRI,09:00,10:00,Mathematics,2027-01-25,2027-05-07,Linear Algebra & Calculus,Prof. K. Rao,Room 204,LECTURE,,1,1,2027-03-26,
+pat_phys,TUE|THU,10:15,11:15,Physics,2027-01-26,2027-05-06,Mechanics & Electromagnetism,Dr. L. Chen,Room 108,LECTURE,,1,1,2027-03-25,
+pat_eng,THU,14:00,15:30,English,2027-01-28,2027-05-06,Technical Writing Seminar,Dr. M. Bose,Seminar Room 2,SEMINAR,A,2,1,,
