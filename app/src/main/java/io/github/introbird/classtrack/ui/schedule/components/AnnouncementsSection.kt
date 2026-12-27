@@ -44,9 +44,16 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.introbird.classtrack.domain.attachments.AttachmentDownloadManager
+import io.github.introbird.classtrack.domain.attachments.AttachmentDownloadState
+import io.github.introbird.classtrack.domain.attachments.AttachmentLinkClassification
+import io.github.introbird.classtrack.domain.attachments.AttachmentLinkClassifier
 import io.github.introbird.classtrack.domain.feed.AnnouncementFeedParser
 import io.github.introbird.classtrack.domain.feed.AnnouncementLink
 import io.github.introbird.classtrack.domain.feed.FeedAnnouncement
+import io.github.introbird.classtrack.ui.common.AttachmentDownloadActionRow
+import io.github.introbird.classtrack.ui.common.AttachmentDownloadedLabel
 import io.github.introbird.classtrack.ui.common.ExternalLinkOpener
 import io.github.introbird.classtrack.ui.common.HyperSectionCard
 import io.github.introbird.classtrack.ui.theme.AppThemeSpec
@@ -258,7 +265,9 @@ fun AnnouncementCard(
                                     onNotice = onShowNotice
                                 )
                             },
-                            testTag = "announcement_link_${announcement.id}_$index"
+                            onShowNotice = onShowNotice,
+                            testTag = "announcement_link_${announcement.id}_$index",
+                            tagSuffix = "announcement_${announcement.id}_$index"
                         )
                     }
                 }
@@ -272,56 +281,121 @@ private fun AnnouncementAttachmentRow(
     link: AnnouncementLink,
     theme: AppThemeSpec,
     onClick: () -> Unit,
-    testTag: String
+    onShowNotice: (String) -> Unit,
+    testTag: String,
+    tagSuffix: String
 ) {
+    val context = LocalContext.current
     val host = remember(link.url) {
         AnnouncementFeedParser.extractUrlHost(link.url)
     }
-    Row(
+    val classification = remember(link.url) {
+        AttachmentLinkClassifier.classify(link.url)
+    }
+    val downloadable = classification as? AttachmentLinkClassification.Downloadable
+    val downloadStates by AttachmentDownloadManager.states.collectAsStateWithLifecycle()
+    val downloadState = remember(downloadable, downloadStates) {
+        downloadable?.let {
+            AttachmentDownloadManager.stateFor(context, it, downloadStates)
+        }
+    }
+    val openSavedOrLink: () -> Unit = {
+        val saved = downloadState as? AttachmentDownloadState.Downloaded
+        if (saved != null) {
+            ExternalLinkOpener.openLocalFile(context, saved.file, onShowNotice)
+        } else {
+            onClick()
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(theme.surfaceVariantBg)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
-            .testTag(testTag),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = Icons.Default.Link,
-            contentDescription = null,
-            tint = theme.linkAccentColor,
-            modifier = Modifier.size(18.dp)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = link.displayName,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                color = theme.linkAccentColor,
-                textDecoration = TextDecoration.Underline,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable { openSavedOrLink() }
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .testTag(testTag),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = Icons.Default.Link,
+                contentDescription = null,
+                tint = theme.linkAccentColor,
+                modifier = Modifier.size(18.dp)
             )
-            if (!host.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = host,
-                    fontSize = 11.5.sp,
-                    color = theme.textSecondary,
+                    text = link.displayName,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = theme.linkAccentColor,
+                    textDecoration = TextDecoration.Underline,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (!host.isNullOrBlank()) {
+                    Text(
+                        text = host,
+                        fontSize = 11.5.sp,
+                        color = theme.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (downloadState is AttachmentDownloadState.Downloaded) {
+                    AttachmentDownloadedLabel(
+                        sizeBytes = downloadState.sizeBytes,
+                        theme = theme,
+                        tagSuffix = tagSuffix
+                    )
+                }
             }
+            Spacer(modifier = Modifier.width(8.dp))
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                contentDescription = null,
+                tint = theme.linkAccentColor,
+                modifier = Modifier.size(16.dp)
+            )
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-            contentDescription = null,
-            tint = theme.linkAccentColor,
-            modifier = Modifier.size(16.dp)
-        )
+
+        if (downloadable != null && downloadState != null) {
+            AttachmentDownloadActionRow(
+                state = downloadState,
+                theme = theme,
+                tagSuffix = tagSuffix,
+                onDownload = {
+                    AttachmentDownloadManager.startDownload(
+                        context = context,
+                        classification = downloadable,
+                        linkText = link.displayName,
+                        onError = onShowNotice
+                    )
+                },
+                onCancel = {
+                    AttachmentDownloadManager.cancelDownload(context, downloadable.downloadUrl)
+                },
+                onOpenFile = {
+                    val saved = downloadState as? AttachmentDownloadState.Downloaded
+                    if (saved != null) {
+                        ExternalLinkOpener.openLocalFile(context, saved.file, onShowNotice)
+                    }
+                },
+                onOpenLink = onClick,
+                onRemoveDownload = {
+                    AttachmentDownloadManager.removeDownload(context, downloadable.downloadUrl)
+                    onShowNotice("Download removed.")
+                },
+                modifier = Modifier.padding(start = 10.dp, end = 6.dp, bottom = 6.dp)
+            )
+        }
     }
 }
 

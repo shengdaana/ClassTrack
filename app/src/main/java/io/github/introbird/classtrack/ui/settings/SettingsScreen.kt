@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
@@ -66,6 +68,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,6 +88,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.introbird.classtrack.BuildConfig
+import io.github.introbird.classtrack.domain.attachments.AttachmentDownloadManager
+import io.github.introbird.classtrack.domain.attachments.AttachmentLinkClassifier
 import io.github.introbird.classtrack.domain.feed.BatteryOptimizationHelper
 import io.github.introbird.classtrack.domain.feed.FeedCheckFrequency
 import io.github.introbird.classtrack.domain.feed.FeedConfig
@@ -117,7 +122,13 @@ fun SettingsScreen(
     val use24Hour = LocalUse24HourFormat.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val allHolidays by viewModel.allHolidays.collectAsStateWithLifecycle()
+    val downloadStats by AttachmentDownloadManager.storageStats.collectAsStateWithLifecycle()
     var showClearConfirmation by remember { mutableStateOf(false) }
+    var showDeleteDownloadsConfirmation by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        AttachmentDownloadManager.refreshStorageStats(context)
+    }
     var showManifestUrlDialog by remember { mutableStateOf(false) }
     var showLastCheckReportDialog by remember { mutableStateOf(false) }
     var showTimeFormatDialog by remember { mutableStateOf(false) }
@@ -918,6 +929,53 @@ fun SettingsScreen(
                         color = dividerColor
                     )
 
+                    val downloadedSubtitle = remember(downloadStats) {
+                        when (downloadStats.fileCount) {
+                            0 -> "No downloaded files"
+                            1 -> "1 file · ${AttachmentLinkClassifier.formatByteSize(downloadStats.totalBytes)}"
+                            else -> "${downloadStats.fileCount} files · ${AttachmentLinkClassifier.formatByteSize(downloadStats.totalBytes)}"
+                        }
+                    }
+
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HyperSettingRow(
+                            icon = Icons.Default.FolderOpen,
+                            iconTint = theme.lectureAccent,
+                            title = "Downloaded files",
+                            subtitle = downloadedSubtitle,
+                            modifier = Modifier.testTag("row_downloaded_files")
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 54.dp, end = 12.dp, bottom = 6.dp)
+                        ) {
+                            TextButton(
+                                onClick = { showDeleteDownloadsConfirmation = true },
+                                enabled = downloadStats.fileCount > 0,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = theme.errorColor,
+                                    disabledContentColor = theme.textSecondary.copy(alpha = 0.5f)
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_delete_downloaded_files")
+                            ) {
+                                Text(
+                                    text = "Delete downloaded files",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
                     HyperSettingRow(
                         icon = Icons.Default.DeleteForever,
                         iconTint = theme.examAccent,
@@ -1119,6 +1177,34 @@ fun SettingsScreen(
         ) {
             Text(
                 text = "This removes all timetable events and holidays from this device. Assignments stay untouched.",
+                fontSize = 14.sp,
+                color = textSecondary,
+                lineHeight = 20.sp
+            )
+        }
+    }
+
+    if (showDeleteDownloadsConfirmation) {
+        HyperDialog(
+            title = "Delete downloaded files?",
+            onDismissRequest = { showDeleteDownloadsConfirmation = false },
+            confirmLabel = "Delete",
+            onConfirm = {
+                val removed = AttachmentDownloadManager.deleteAllDownloads(context)
+                showDeleteDownloadsConfirmation = false
+                val msg = if (removed == 1) {
+                    "Deleted 1 downloaded file."
+                } else {
+                    "Deleted downloaded files."
+                }
+                viewModel.showNotice(msg)
+            },
+            isDestructive = true,
+            confirmTestTag = "btn_confirm_delete_downloads",
+            dismissTestTag = "btn_cancel_delete_downloads"
+        ) {
+            Text(
+                text = "This removes all saved attachment files from this phone. You can download them again anytime while online.",
                 fontSize = 14.sp,
                 color = textSecondary,
                 lineHeight = 20.sp

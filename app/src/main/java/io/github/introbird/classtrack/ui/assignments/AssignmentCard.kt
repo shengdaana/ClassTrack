@@ -81,12 +81,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.introbird.classtrack.data.model.AssignmentItem
 import io.github.introbird.classtrack.domain.assignments.AssignmentAttachment
 import io.github.introbird.classtrack.domain.assignments.AssignmentAttachmentHelper
 import io.github.introbird.classtrack.domain.assignments.AttachmentFileCategory
+import io.github.introbird.classtrack.domain.attachments.AttachmentDownloadManager
+import io.github.introbird.classtrack.domain.attachments.AttachmentDownloadState
+import io.github.introbird.classtrack.domain.attachments.AttachmentLinkClassification
+import io.github.introbird.classtrack.domain.attachments.AttachmentLinkClassifier
 import io.github.introbird.classtrack.domain.feed.AnnouncementFeedParser
 import io.github.introbird.classtrack.domain.feed.AssignmentFeedParser
+import io.github.introbird.classtrack.ui.common.AttachmentDownloadActionRow
+import io.github.introbird.classtrack.ui.common.AttachmentDownloadedLabel
 import io.github.introbird.classtrack.ui.common.EventColorHelper
 import io.github.introbird.classtrack.ui.common.ExternalLinkOpener
 import io.github.introbird.classtrack.ui.common.HyperDialog
@@ -459,6 +466,7 @@ fun AssignmentCard(
                                         onNotice = showDialogNotice
                                     )
                                 },
+                                onNotice = showDialogNotice,
                                 onRemove = {}
                             )
                         }
@@ -637,6 +645,7 @@ fun AssignmentCard(
                                     onNotice = showDialogNotice
                                 )
                             },
+                            onNotice = showDialogNotice,
                             onRemove = {
                                 val remaining = AssignmentAttachmentHelper.remove(attachmentsRaw, attachment.uri)
                                 attachmentsRaw = AssignmentAttachmentHelper.encode(remaining)
@@ -779,12 +788,24 @@ private fun AttachmentCardRow(
     theme: AppThemeSpec,
     accentColor: Color,
     onOpen: () -> Unit,
+    onNotice: (String) -> Unit,
     onRemove: () -> Unit
 ) {
+    val context = LocalContext.current
     val isWebLink = attachment.uri.startsWith("https://", ignoreCase = true) ||
         attachment.uri.startsWith("http://", ignoreCase = true)
     val linkHost = remember(attachment.uri, isWebLink) {
         if (isWebLink) AnnouncementFeedParser.extractUrlHost(attachment.uri) else null
+    }
+    val classification = remember(attachment.uri, isWebLink) {
+        if (isWebLink) AttachmentLinkClassifier.classify(attachment.uri) else null
+    }
+    val downloadable = classification as? AttachmentLinkClassification.Downloadable
+    val downloadStates by AttachmentDownloadManager.states.collectAsStateWithLifecycle()
+    val downloadState = remember(downloadable, downloadStates) {
+        downloadable?.let {
+            AttachmentDownloadManager.stateFor(context, it, downloadStates)
+        }
     }
     val category = remember(attachment.displayName) {
         AssignmentAttachmentHelper.categorizeFile(attachment.displayName)
@@ -801,68 +822,121 @@ private fun AttachmentCardRow(
             AttachmentFileCategory.OTHER -> Icons.Default.InsertDriveFile
         }
     }
-    Row(
+    val tagSuffix = "assignment_$index"
+    val openSavedOrLink: () -> Unit = {
+        val saved = downloadState as? AttachmentDownloadState.Downloaded
+        if (saved != null) {
+            ExternalLinkOpener.openLocalFile(context, saved.file, onNotice)
+        } else {
+            onOpen()
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 8.dp)
-            .defaultMinSize(minHeight = 48.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(theme.surfaceBg)
-            .clickable { onOpen() }
-            .padding(start = 12.dp, end = if (editable) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp)
-            .testTag("attachment_row_$index"),
-        verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(
-            imageVector = fileIcon,
-            contentDescription = null,
-            tint = if (isWebLink) theme.linkAccentColor else accentColor,
-            modifier = Modifier.size(19.dp)
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = attachment.displayName,
-                fontSize = 13.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (isWebLink) theme.linkAccentColor else theme.textPrimary,
-                textDecoration = if (isWebLink) TextDecoration.Underline else TextDecoration.None,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp)
+                .clickable { openSavedOrLink() }
+                .padding(start = 12.dp, end = if (editable) 4.dp else 12.dp, top = 8.dp, bottom = 8.dp)
+                .testTag("attachment_row_$index"),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(
+                imageVector = fileIcon,
+                contentDescription = null,
+                tint = if (isWebLink) theme.linkAccentColor else accentColor,
+                modifier = Modifier.size(19.dp)
             )
-            if (isWebLink && !linkHost.isNullOrBlank()) {
+            Spacer(modifier = Modifier.width(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = linkHost,
-                    fontSize = 11.5.sp,
-                    color = theme.textSecondary,
+                    text = attachment.displayName,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isWebLink) theme.linkAccentColor else theme.textPrimary,
+                    textDecoration = if (isWebLink) TextDecoration.Underline else TextDecoration.None,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isWebLink && !linkHost.isNullOrBlank()) {
+                    Text(
+                        text = linkHost,
+                        fontSize = 11.5.sp,
+                        color = theme.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (downloadState is AttachmentDownloadState.Downloaded) {
+                    AttachmentDownloadedLabel(
+                        sizeBytes = downloadState.sizeBytes,
+                        theme = theme,
+                        tagSuffix = tagSuffix
+                    )
+                }
             }
-        }
-        if (isWebLink) {
-            Spacer(modifier = Modifier.width(8.dp))
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                contentDescription = null,
-                tint = theme.linkAccentColor,
-                modifier = Modifier.size(16.dp)
-            )
-        }
-        if (editable) {
-            IconButton(
-                onClick = onRemove,
-                modifier = Modifier
-                    .size(48.dp)
-                    .testTag("button_remove_attachment_$index")
-            ) {
+            if (isWebLink) {
+                Spacer(modifier = Modifier.width(8.dp))
                 Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Remove ${attachment.displayName}",
-                    tint = theme.textSecondary,
-                    modifier = Modifier.size(18.dp)
+                    imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                    contentDescription = null,
+                    tint = theme.linkAccentColor,
+                    modifier = Modifier.size(16.dp)
                 )
             }
+            if (editable) {
+                IconButton(
+                    onClick = onRemove,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("button_remove_attachment_$index")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Remove ${attachment.displayName}",
+                        tint = theme.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+        }
+
+        if (!editable && downloadable != null && downloadState != null) {
+            AttachmentDownloadActionRow(
+                state = downloadState,
+                theme = theme,
+                tagSuffix = tagSuffix,
+                onDownload = {
+                    AttachmentDownloadManager.startDownload(
+                        context = context,
+                        classification = downloadable,
+                        linkText = attachment.displayName,
+                        onError = onNotice
+                    )
+                },
+                onCancel = {
+                    AttachmentDownloadManager.cancelDownload(context, downloadable.downloadUrl)
+                },
+                onOpenFile = {
+                    val saved = downloadState as? AttachmentDownloadState.Downloaded
+                    if (saved != null) {
+                        ExternalLinkOpener.openLocalFile(context, saved.file, onNotice)
+                    }
+                },
+                onOpenLink = onOpen,
+                onRemoveDownload = {
+                    AttachmentDownloadManager.removeDownload(context, downloadable.downloadUrl)
+                    onNotice("Download removed.")
+                },
+                modifier = Modifier.padding(start = 10.dp, end = 6.dp, bottom = 6.dp)
+            )
         }
     }
 }

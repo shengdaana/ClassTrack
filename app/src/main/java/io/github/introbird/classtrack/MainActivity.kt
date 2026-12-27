@@ -20,6 +20,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import io.github.introbird.classtrack.domain.attachments.AttachmentDownloadManager
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
 import io.github.introbird.classtrack.notifications.ClassTrackAlarmReceiver
 import io.github.introbird.classtrack.ui.schedule.ScheduleScreen
@@ -38,6 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         captureDeepLinkExtras(intent)
+        AttachmentDownloadManager.cleanupPartialFilesAndRefresh(applicationContext)
 
         setContent {
             val scheduleViewModel: ScheduleViewModel = viewModel()

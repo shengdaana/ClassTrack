@@ -261,3 +261,19 @@ cs-2027,A2,A,31,60
 cs-2027,B1,B,61,90
 cs-2027,B2,B,91,120
 ```
+
+---
+
+## 12. Attachments and downloads
+
+No CSV column changes are needed—existing `attachment_urls` / `attachment_labels` links automatically show a **Download** button next to **Open** when eligible:
+
+- **Eligible links (`https://` only)**:
+  - Google Drive files: `drive.google.com/file/d/<id>/...`, `open?id=<id>`, or `uc?id=<id>`.
+  - Google Docs, Sheets, and Slides: automatically exported and saved as `.pdf`.
+  - Direct file URLs ending in `pdf`, `doc`, `docx`, `ppt`, `pptx`, `xls`, `xlsx`, `jpg`, `jpeg`, `png`, `webp`, or `txt`.
+  - Everything else (Telegram links, Drive folders, normal websites, unknown paths) stays **Open** only.
+- **Sharing requirement**: Teachers must share Google Drive, Docs, Sheets, and Slides files as **"Anyone with the link: Viewer"**. Private files return an HTML sign-in page, which ClassTrack rejects with a plain message.
+- **50 MB limit & large-file caveat**: Downloads stop above **50 MB** and direct students to use **Open**. Some large Google Drive files return an HTML virus-scan warning page instead of the file; ClassTrack treats HTML responses as a failure and recommends **Open**.
+- **Privacy & storage**: Downloads contact only the `https://` attachment links in the feed (allowing redirects only to `drive.google.com`, `docs.google.com`, `*.googleusercontent.com`, or the original host). Files stay on the student's phone inside the app's private `attachments` directory and can be deleted anytime from **Settings → Advanced → Downloaded files** or the row's 3-dot menu.
+

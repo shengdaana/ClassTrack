@@ -48,6 +48,16 @@ ClassTrack requests only the minimum Android permissions needed for core functio
 
 ---
 
+## Attachments and downloads
+
+- **Download button**: Assignment and announcement `https://` links show a **Download** button next to **Open** for Google Drive files (`/file/d/...`, `open?id=`, `uc?id=`), Google Docs/Sheets/Slides (saved as `.pdf`), and direct `pdf`, `doc`, `docx`, `ppt`, `pptx`, `xls`, `xlsx`, `jpg`, `jpeg`, `png`, `webp`, and `txt` links. Telegram links, Drive folders, and regular websites stay **Open** only.
+- **Sharing requirement**: For Google Drive, Docs, Sheets, and Slides links to download, the teacher must set sharing to **"Anyone with the link: Viewer"**.
+- **Size limit & large-file caveat**: Downloads are capped at **50 MB**. Google Drive may return an HTML virus-scan warning page for some large files; ClassTrack treats HTML responses as a download failure and advises using **Open** instead.
+- **Offline & management**: Downloaded files open from local storage when you tap the row or **Open file**, and can be removed individually from the 3-dot menu or cleared in bulk under **Settings → Advanced → Downloaded files**.
+- **Privacy**: Downloads connect only to the `https://` links listed in your feed (plus trusted Google download redirects), and saved files stay on your phone inside app-private storage.
+
+---
+
 ## Building From Source
 
 Requires **JDK 21** and Android SDK 36. Debug and release builds work cleanly without signing secrets (release outputs are signed when keystore environment variables are supplied in CI or locally):
