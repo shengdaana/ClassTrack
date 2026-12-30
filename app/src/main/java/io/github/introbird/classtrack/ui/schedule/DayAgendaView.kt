@@ -25,11 +25,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AssignmentLate
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -42,11 +46,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.introbird.classtrack.R
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -107,7 +113,12 @@ fun DayAgendaView(
     onRefresh: () -> Unit = {},
     enableEventEffects: Boolean = true,
     onViewSyllabus: ((TimetableEvent) -> Unit)? = null,
-    isCurrentTab: Boolean = true
+    isCurrentTab: Boolean = true,
+    availableUpdateVersion: String? = null,
+    onOpenUpdateReleasePage: () -> Unit = {},
+    onDismissUpdateBanner: () -> Unit = {},
+    hasUnreadTips: Boolean = false,
+    onOpenTips: () -> Unit = {}
 ) {
     val theme = LocalAppTheme.current
     val context = LocalContext.current
@@ -219,7 +230,10 @@ fun DayAgendaView(
                 onSelectDate = onSelectDate,
                 onSwitchViewMode = onSwitchViewMode,
                 onOpenSettings = onOpenSettings,
-                isCurrentTab = isCurrentTab
+                isCurrentTab = isCurrentTab,
+                showTipsButton = true,
+                hasUnreadTips = hasUnreadTips,
+                onOpenTips = onOpenTips
             )
 
             // --- 2. Week Strip ---
@@ -245,6 +259,68 @@ fun DayAgendaView(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
                 ) {
+                    // Opt-in new version banner (Stage 6a)
+                    if (!availableUpdateVersion.isNullOrBlank()) {
+                        item(key = "day_app_update_banner") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 12.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(theme.lectureAccent.copy(alpha = if (theme.isDark) 0.20f else 0.12f))
+                                    .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
+                                    .testTag("day_app_update_banner"),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.NewReleases,
+                                    contentDescription = null,
+                                    tint = theme.lectureAccent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = stringResource(
+                                            R.string.updates_app_version_banner_title,
+                                            availableUpdateVersion
+                                        ),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    TextButton(
+                                        onClick = onOpenUpdateReleasePage,
+                                        contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                                        modifier = Modifier
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("btn_day_update_open_release")
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.updates_app_version_open_release),
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = theme.lectureAccent
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = onDismissUpdateBanner,
+                                    modifier = Modifier.testTag("btn_day_update_dismiss")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.updates_app_version_banner_dismiss_cd),
+                                        tint = textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     // Holiday Banner
                     if (dayHoliday != null) {
                         item(key = "holiday_banner_${dayHoliday.id}") {

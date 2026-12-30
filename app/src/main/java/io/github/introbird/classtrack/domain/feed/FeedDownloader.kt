@@ -2,8 +2,13 @@ package io.github.introbird.classtrack.domain.feed
 
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
 
 data class FeedDownloadMetadata(
@@ -145,7 +150,7 @@ class FeedDownloader(
 
                 if (status !in 200..299) {
                     return FeedDownloadResult.Failure(
-                        reason = "Server returned HTTP $status.",
+                        reason = FeedFailureReasonFormatter.serverError(status),
                         metadata = FeedDownloadMetadata(
                             hostOnly = hostOnly,
                             httpStatus = status,
@@ -181,7 +186,7 @@ class FeedDownloader(
 
                 if (looksLikeHtmlResponse(cleanText, contentType)) {
                     return FeedDownloadResult.Failure(
-                        reason = "Link returned a web page instead of a CSV file (check sharing settings).",
+                        reason = FeedFailureReasonFormatter.REASON_NOT_A_CSV,
                         metadata = meta
                     )
                 }
@@ -206,9 +211,54 @@ class FeedDownloader(
                     redirectCount = redirects
                 )
             )
+        } catch (_: SocketTimeoutException) {
+            FeedDownloadResult.Failure(
+                reason = FeedFailureReasonFormatter.REASON_TIMED_OUT,
+                isNetworkError = true,
+                metadata = FeedDownloadMetadata(
+                    hostOnly = extractHostOnly(currentUrl),
+                    redirectCount = redirects
+                )
+            )
+        } catch (_: InterruptedIOException) {
+            FeedDownloadResult.Failure(
+                reason = FeedFailureReasonFormatter.REASON_TIMED_OUT,
+                isNetworkError = true,
+                metadata = FeedDownloadMetadata(
+                    hostOnly = extractHostOnly(currentUrl),
+                    redirectCount = redirects
+                )
+            )
+        } catch (_: UnknownHostException) {
+            FeedDownloadResult.Failure(
+                reason = FeedFailureReasonFormatter.REASON_NO_INTERNET,
+                isNetworkError = true,
+                metadata = FeedDownloadMetadata(
+                    hostOnly = extractHostOnly(currentUrl),
+                    redirectCount = redirects
+                )
+            )
+        } catch (_: ConnectException) {
+            FeedDownloadResult.Failure(
+                reason = FeedFailureReasonFormatter.REASON_NO_INTERNET,
+                isNetworkError = true,
+                metadata = FeedDownloadMetadata(
+                    hostOnly = extractHostOnly(currentUrl),
+                    redirectCount = redirects
+                )
+            )
+        } catch (_: NoRouteToHostException) {
+            FeedDownloadResult.Failure(
+                reason = FeedFailureReasonFormatter.REASON_NO_INTERNET,
+                isNetworkError = true,
+                metadata = FeedDownloadMetadata(
+                    hostOnly = extractHostOnly(currentUrl),
+                    redirectCount = redirects
+                )
+            )
         } catch (_: IOException) {
             FeedDownloadResult.Failure(
-                reason = "Network error while fetching feed.",
+                reason = FeedFailureReasonFormatter.REASON_NO_INTERNET,
                 isNetworkError = true,
                 metadata = FeedDownloadMetadata(
                     hostOnly = extractHostOnly(currentUrl),

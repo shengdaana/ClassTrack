@@ -11,6 +11,7 @@ import io.github.introbird.classtrack.data.model.AcademicHoliday
 import io.github.introbird.classtrack.data.model.AssignmentItem
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.data.model.HolidayType
+import io.github.introbird.classtrack.data.model.ImportedEventDetail
 import io.github.introbird.classtrack.data.model.PersonalReminder
 import io.github.introbird.classtrack.data.model.TimetableEvent
 import io.github.introbird.classtrack.data.repository.AssignmentRepository
@@ -22,8 +23,14 @@ import io.github.introbird.classtrack.domain.assignments.AssignmentAttachmentHel
 import io.github.introbird.classtrack.domain.conflict.ConflictDetector
 import io.github.introbird.classtrack.domain.csv.CsvExporter
 import io.github.introbird.classtrack.domain.csv.CsvParser
+import io.github.introbird.classtrack.domain.details.DetailsCsvParser
+import io.github.introbird.classtrack.domain.details.DetailsImportReport
+import io.github.introbird.classtrack.domain.details.DetailsOverlayMatcher
+import io.github.introbird.classtrack.domain.feed.SetupLinkParseResult
+import io.github.introbird.classtrack.domain.feed.SetupLinkParser
 import io.github.introbird.classtrack.domain.feed.AnnouncementFeedParser
 import io.github.introbird.classtrack.domain.feed.AssignmentFeedParser
+import io.github.introbird.classtrack.domain.feed.AppOpenCheckThrottle
 import io.github.introbird.classtrack.domain.feed.CheckTrigger
 import io.github.introbird.classtrack.domain.feed.CompositeScheduleEngine
 import io.github.introbird.classtrack.domain.feed.CompositeScheduleResult
@@ -50,6 +57,7 @@ import io.github.introbird.classtrack.domain.feed.FirstSetupUiState
 import io.github.introbird.classtrack.domain.feed.OfflineCsvBatchImporter
 import io.github.introbird.classtrack.domain.feed.OfflineStagedCsvFile
 import io.github.introbird.classtrack.domain.feed.OverlayEventMeta
+import io.github.introbird.classtrack.domain.notifications.NotificationDefaults
 import io.github.introbird.classtrack.domain.notifications.NotificationPreferences
 import io.github.introbird.classtrack.domain.timetable.EditScope
 import io.github.introbird.classtrack.domain.timetable.NoClassVisibilityHelper
@@ -57,6 +65,9 @@ import io.github.introbird.classtrack.domain.timetable.OnboardingPolicy
 import io.github.introbird.classtrack.domain.timetable.PendingAssignmentMarkerHelper
 import io.github.introbird.classtrack.domain.timetable.ScopedActionType
 import io.github.introbird.classtrack.domain.timetable.ScopedEventEditor
+import io.github.introbird.classtrack.domain.update.GitHubReleaseChecker
+import io.github.introbird.classtrack.domain.update.GitHubReleaseResult
+import io.github.introbird.classtrack.domain.update.VersionComparator
 import io.github.introbird.classtrack.domain.timetable.TimeDisplayFormat
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
 import io.github.introbird.classtrack.domain.timetable.TimetableProgram
@@ -172,6 +183,8 @@ data class ScheduleUiState(
     val assignmentFilter: AssignmentFilter = AssignmentFilter.PENDING,
     val selectedAssignmentIdForDetail: String? = null,
     val isAddSubjectAssignmentOpen: Boolean = false,
+    val addAssignmentInitialSubject: String? = null,
+    val isAddAssignmentSubjectLocked: Boolean = false,
     val pendingScopeRequest: PendingScopeRequest? = null,
     val pendingScopedDelete: PendingScopedDelete? = null,
     val isCsvImportDialogOpen: Boolean = false,
@@ -227,16 +240,38 @@ data class ScheduleUiState(
     val isPullRefreshing: Boolean = false,
     val pendingFeedProposal: FeedUpdateProposal? = null,
     val showScheduledOnNoClassDays: Boolean = false,
+    val showMonthPostings: Boolean = false,
     val announcements: List<FeedAnnouncement> = emptyList(),
     val readAnnouncementIds: Set<String> = emptySet(),
     val unreadAnnouncementCount: Int = 0,
     val assignmentPostedByMap: Map<String, String> = emptyMap(),
     val mutedAssessmentIds: Set<String> = emptySet(),
+    val mutedAssignmentIds: Set<String> = emptySet(),
     val timeDisplayFormat: TimeDisplayFormat = TimeDisplayFormat.FOLLOW_SYSTEM,
     val agendaStyle: AgendaStyle = AgendaStyle.ICON_TIMELINE,
     val showSubjectBanners: Boolean = false,
     val enableEventEffects: Boolean = true,
+    val tellMeAboutNewVersions: Boolean = false,
+    val latestAvailableVersion: String? = null,
+    val latestReleaseUrl: String? = null,
+    val dismissedUpdateVersion: String? = null,
+    val isCheckingAppRelease: Boolean = false,
+    val lastAppReleaseCheckMillis: Long = 0L,
+    val appReleaseCheckError: String? = null,
+    val showFriendlyAlertsOnboarding: Boolean = false,
+    val showRecommendedAlertsCard: Boolean = false,
+    val showQuietTurnOnAlertsCard: Boolean = false,
+    val pendingSetupLink: SetupLinkParseResult.Valid? = null,
+    val isAddDetailsWithAiOpen: Boolean = false,
+    val lastDetailsImportReport: DetailsImportReport? = null,
+    val isTipsScreenOpen: Boolean = false,
+    val hasUnreadTips: Boolean = true,
+    val showTipOfTheDay: Boolean = true,
+    val tipOfTheDayDismissedDate: String? = null,
+    val showWhatsNewDialog: Boolean = false,
     val expandedSettingsSections: Set<String> = setOf("updates"),
+    val settingsScrollTarget: String? = null,
+    val pendingAnnouncementIdToOpen: String? = null,
     val isCheckingOnboardingManifest: Boolean = false,
     val onboardingManifestError: String? = null,
     val firstSetupState: FirstSetupUiState = FirstSetupUiState(),
@@ -266,6 +301,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     val assignmentRepository = AssignmentRepository(db.assignmentDao())
     val timetableChangeRepository = TimetableChangeRepository(db.timetableChangeDao())
     val personalReminderRepository = PersonalReminderRepository(db.personalReminderDao())
+    private val importedEventDetailDao = db.importedEventDetailDao()
     val conflictDetector = ConflictDetector(eventRepository, holidayRepository)
     private val csvParser = CsvParser()
     private val csvExporter = CsvExporter()
@@ -319,6 +355,14 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             notifyAnnouncements = feedPrefs.isNotifyAnnouncementsEnabled(),
             notifyScheduleChanges = feedPrefs.isNotifyScheduleChangesEnabled(),
             notifyLeadMinutes = prefs.getInt(KEY_NOTIFY_LEAD_MINUTES, 10),
+            showRecommendedAlertsCard = initialDone &&
+                !prefs.getBoolean(KEY_ALERTS_RECOMMENDED_CARD_DISMISSED, false) &&
+                !(prefs.getBoolean(KEY_NOTIFY_DEADLINES, false) &&
+                    prefs.getBoolean(KEY_NOTIFY_ASSESSMENTS, false) &&
+                    feedPrefs.isNotifyAnnouncementsEnabled() &&
+                    feedPrefs.isNotifyScheduleChangesEnabled()),
+            showQuietTurnOnAlertsCard = prefs.getBoolean(KEY_ALERTS_PERMISSION_DECLINED, false) &&
+                !prefs.getBoolean(KEY_ALERTS_QUIET_CARD_DISMISSED, false),
             appearanceMode = AppearanceMode.fromPrefValue(prefs.getString(KEY_APPEARANCE_MODE, null)),
             lightThemeId = AppThemeId.fromPrefValue(
                 prefs.getString(KEY_LIGHT_THEME_ID, null),
@@ -346,10 +390,23 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             unreadAnnouncementCount = initialUnreadCount,
             assignmentPostedByMap = initialPostedByMap,
             mutedAssessmentIds = ReminderScheduler.getMutedAssessmentIds(getApplication()),
+            mutedAssignmentIds = ReminderScheduler.getMutedAssignmentIds(getApplication()),
             timeDisplayFormat = TimeFormatHelper.readPreference(getApplication()),
             agendaStyle = AgendaStylePreference.readAndMigrateOnce(prefs),
             showSubjectBanners = prefs.getBoolean(KEY_SHOW_SUBJECT_BANNERS, false),
+            showMonthPostings = prefs.getBoolean(KEY_SHOW_MONTH_POSTINGS, false),
             enableEventEffects = prefs.getBoolean(KEY_ENABLE_EVENT_EFFECTS, true),
+            tellMeAboutNewVersions = prefs.getBoolean(KEY_TELL_ME_ABOUT_NEW_VERSIONS, false),
+            latestAvailableVersion = prefs.getString(KEY_LATEST_AVAILABLE_VERSION, null)
+                ?.takeIf { VersionComparator.isNewer(it, io.github.introbird.classtrack.BuildConfig.VERSION_NAME) },
+            latestReleaseUrl = prefs.getString(KEY_LATEST_RELEASE_URL, null)
+                ?.takeIf { GitHubReleaseChecker.isAllowedReleasePageUrl(it) },
+            dismissedUpdateVersion = prefs.getString(KEY_DISMISSED_UPDATE_VERSION, null),
+            lastAppReleaseCheckMillis = prefs.getLong(KEY_LAST_APP_RELEASE_CHECK_MILLIS, 0L),
+            hasUnreadTips = !prefs.getBoolean(KEY_TIPS_SEEN, false),
+            showTipOfTheDay = prefs.getBoolean(KEY_SHOW_TIP_OF_THE_DAY, true),
+            tipOfTheDayDismissedDate = prefs.getString(KEY_TIP_OF_DAY_DISMISSED_DATE, null),
+            showWhatsNewDialog = initialDone && !prefs.getBoolean(KEY_WHATS_NEW_V9_SHOWN, false),
             expandedSettingsSections = prefs.getStringSet(KEY_SETTINGS_EXPANDED_SECTIONS, setOf("updates"))
                 ?: setOf("updates")
         )
@@ -367,9 +424,21 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         CompositeScheduleResult(emptyList(), emptySet(), emptyMap())
     )
 
-    val allEvents: StateFlow<List<TimetableEvent>> = compositeSchedule
-        .map { it.events }
+    val importedEventDetails: StateFlow<List<ImportedEventDetail>> = importedEventDetailDao.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val allEvents: StateFlow<List<TimetableEvent>> = combine(
+        compositeSchedule,
+        importedEventDetails,
+        holidayRepository.getAllHolidays()
+    ) { composite, details, holidays ->
+        val holidayDates = holidays.map { it.date.trim() }.toSet()
+        DetailsOverlayMatcher.applyOverlay(
+            events = composite.events,
+            details = details,
+            holidayDates = holidayDates
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val overlayMetaByEventId: StateFlow<Map<String, OverlayEventMeta>> = compositeSchedule
         .map { it.overlayMetaByEventId }
@@ -547,6 +616,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                     leadMinutes = state.notifyLeadMinutes,
                     notifyAssessments = state.notifyAssessments,
                     mutedAssessmentIds = state.mutedAssessmentIds,
+                    mutedAssignmentIds = state.mutedAssignmentIds,
                     use24Hour = TimeFormatHelper.resolveUse24Hour(getApplication(), state.timeDisplayFormat)
                 )
             }
@@ -858,18 +928,26 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             feedPrefs.setInstalledVersion(FeedKind.TIMETABLE, 0)
         }
 
+        val wasFirstInstall = !prefs.getBoolean(KEY_ONBOARDING_DONE, false) &&
+            !prefs.getBoolean(KEY_ALERTS_ONBOARDING_SHOWN, false)
         val currentRoll = _uiState.value.rollNumberInput.toIntOrNull()
         val rollMatchesBatch = currentRoll != null && program.resolveBatchForRoll(currentRoll)?.code == normalized
         val editor = prefs.edit()
             .putBoolean(KEY_ONBOARDING_DONE, true)
             .putString(KEY_PROGRAM_ID, program.id)
             .putString(KEY_BATCH, normalized)
+        if (wasFirstInstall) {
+            editor.putBoolean(KEY_ALERTS_ONBOARDING_SHOWN, true)
+        }
         if (rollMatchesBatch) {
             editor.putString(KEY_ROLL_NUMBER, _uiState.value.rollNumberInput)
         } else {
             editor.remove(KEY_ROLL_NUMBER)
         }
         editor.apply()
+        if (wasFirstInstall) {
+            _uiState.update { it.copy(showFriendlyAlertsOnboarding = true) }
+        }
 
         val noticeBatch = if (program.hasBatches) normalized else program.title
         val loadedNotice = if (insertedCount == 0 && keptCount == 0 && feedOutcome.programs.isNotEmpty()) {
@@ -1218,7 +1296,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         date: String,
         text: String,
         teacher: String? = null,
-        deadline: String? = null
+        deadline: String? = null,
+        remindEveningBefore: Boolean = true
     ) {
         val trimmedText = text.trim()
         val trimmedSubject = subject.trim()
@@ -1229,18 +1308,28 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch(Dispatchers.IO) {
             val now = System.currentTimeMillis()
-            assignmentRepository.insertAssignment(
-                AssignmentItem(
-                    subjectKey = AssignmentItem.normalizeSubjectKey(trimmedSubject),
-                    subject = trimmedSubject,
-                    date = date,
-                    text = trimmedText,
-                    teacher = cleanTeacher,
-                    deadline = cleanDeadline,
-                    createdAt = now,
-                    updatedAt = now
-                )
+            val item = AssignmentItem(
+                subjectKey = AssignmentItem.normalizeSubjectKey(trimmedSubject),
+                subject = trimmedSubject,
+                date = date,
+                text = trimmedText,
+                teacher = cleanTeacher,
+                deadline = cleanDeadline,
+                createdAt = now,
+                updatedAt = now
             )
+            assignmentRepository.insertAssignment(item)
+            if (cleanDeadline != null) {
+                val updatedMuted = ReminderScheduler.setAssignmentReminderEnabled(
+                    context = getApplication(),
+                    assignmentId = item.id,
+                    enabled = remindEveningBefore
+                )
+                _uiState.update { it.copy(mutedAssignmentIds = updatedMuted) }
+            }
+            if (cleanDeadline != null && remindEveningBefore && _uiState.value.notifyDeadlines) {
+                ReminderScheduler.rescheduleFromStorage(getApplication())
+            }
         }
     }
 
@@ -1431,13 +1520,31 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(selectedAssignmentIdForDetail = null) }
     }
 
-    fun openAddSubjectAssignment() {
-        if (_uiState.value.selectedAssignmentSubjectKey == null) return
-        _uiState.update { it.copy(isAddSubjectAssignmentOpen = true) }
+    fun openAddSubjectAssignment(lockedSubject: String? = null) {
+        val currentState = _uiState.value
+        val subjectFromScreen = lockedSubject?.trim()?.takeIf { it.isNotEmpty() }
+            ?: if (currentState.viewMode == CalendarViewMode.ASSIGNMENTS) {
+                currentState.selectedAssignmentSubjectName?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+        _uiState.update {
+            it.copy(
+                isAddSubjectAssignmentOpen = true,
+                addAssignmentInitialSubject = subjectFromScreen,
+                isAddAssignmentSubjectLocked = subjectFromScreen != null
+            )
+        }
     }
 
     fun closeAddSubjectAssignment() {
-        _uiState.update { it.copy(isAddSubjectAssignmentOpen = false) }
+        _uiState.update {
+            it.copy(
+                isAddSubjectAssignmentOpen = false,
+                addAssignmentInitialSubject = null,
+                isAddAssignmentSubjectLocked = false
+            )
+        }
     }
 
     fun goToClassDay(dateIso: String) {
@@ -1474,11 +1581,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun openPlannerAnnouncementsFromNotification() {
+    fun openPlannerAnnouncementsFromNotification(announcementId: String? = null) {
         _uiState.update {
             it.copy(
                 viewMode = CalendarViewMode.EVENTS,
                 plannerTabMode = PlannerTabMode.ANNOUNCEMENTS,
+                pendingAnnouncementIdToOpen = announcementId?.trim()?.takeIf { id -> id.isNotEmpty() },
                 isSettingsOpen = false,
                 isThemesScreenOpen = false,
                 isYearBatchPickerOpen = false,
@@ -1491,7 +1599,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun openPlannerAssessmentsFromWidget() {
+    fun clearPendingAnnouncementIdToOpen() {
+        _uiState.update { it.copy(pendingAnnouncementIdToOpen = null) }
+    }
+
+    fun openPlannerAssessmentsFromWidget(eventId: String? = null) {
+        val cleanEventId = eventId?.trim()?.takeIf { it.isNotEmpty() }
         _uiState.update {
             it.copy(
                 viewMode = CalendarViewMode.EVENTS,
@@ -1500,7 +1613,8 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                 isThemesScreenOpen = false,
                 isYearBatchPickerOpen = false,
                 selectedAssignmentIdForDetail = null,
-                isClassDetailSheetOpen = false
+                selectedClassIdForDetail = cleanEventId,
+                isClassDetailSheetOpen = cleanEventId != null
             )
         }
     }
@@ -1521,11 +1635,13 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun markAnnouncementRead(announcementId: String) {
-        val cleanId = announcementId.trim()
-        if (cleanId.isEmpty()) return
-        feedPrefs.markAnnouncementRead(cleanId)
+        markAnnouncementsRead(listOf(announcementId))
+    }
+
+    fun markAnnouncementsRead(announcementIds: Collection<String>) {
+        if (announcementIds.isEmpty()) return
+        val updatedReadIds = feedPrefs.markAnnouncementsRead(announcementIds)
         _uiState.update { state ->
-            val updatedReadIds = state.readAnnouncementIds + cleanId
             state.copy(
                 readAnnouncementIds = updatedReadIds,
                 unreadAnnouncementCount = AnnouncementFeedParser.unreadCount(state.announcements, updatedReadIds)
@@ -1917,6 +2033,7 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         _uiState.update {
             it.copy(
                 expandedSettingsSections = updated,
+                settingsScrollTarget = sectionKey,
                 isClassDetailSheetOpen = false,
                 selectedClassIdForDetail = null,
                 syllabusDialogEvent = null,
@@ -1926,8 +2043,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun clearSettingsScrollTarget() {
+        _uiState.update { it.copy(settingsScrollTarget = null) }
+    }
+
     fun closeSettings() {
-        _uiState.update { it.copy(isSettingsOpen = false, isThemesScreenOpen = false) }
+        _uiState.update { it.copy(isSettingsOpen = false, isThemesScreenOpen = false, settingsScrollTarget = null) }
     }
 
     fun openThemesScreen() {
@@ -1977,9 +2098,103 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(showSubjectBanners = enabled) }
     }
 
+    fun toggleShowMonthPostings() {
+        val next = !_uiState.value.showMonthPostings
+        prefs.edit().putBoolean(KEY_SHOW_MONTH_POSTINGS, next).apply()
+        _uiState.update { it.copy(showMonthPostings = next) }
+    }
+
     fun setEnableEventEffects(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_ENABLE_EVENT_EFFECTS, enabled).apply()
         _uiState.update { it.copy(enableEventEffects = enabled) }
+    }
+
+    fun setTellMeAboutNewVersions(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_TELL_ME_ABOUT_NEW_VERSIONS, enabled).apply()
+        _uiState.update {
+            it.copy(
+                tellMeAboutNewVersions = enabled,
+                appReleaseCheckError = if (!enabled) null else it.appReleaseCheckError
+            )
+        }
+        if (enabled) {
+            checkLatestAppRelease(force = false)
+        }
+    }
+
+    fun dismissUpdateBanner() {
+        val version = _uiState.value.latestAvailableVersion ?: return
+        prefs.edit().putString(KEY_DISMISSED_UPDATE_VERSION, version).apply()
+        _uiState.update { it.copy(dismissedUpdateVersion = version) }
+    }
+
+    fun checkLatestAppRelease(force: Boolean = false) {
+        val state = _uiState.value
+        if (!state.tellMeAboutNewVersions) return
+        if (state.isCheckingAppRelease) return
+        val now = System.currentTimeMillis()
+        if (!force && !GitHubReleaseChecker.shouldCheck(true, state.lastAppReleaseCheckMillis, now)) {
+            return
+        }
+        _uiState.update { it.copy(isCheckingAppRelease = true, appReleaseCheckError = null) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                GitHubReleaseChecker.checkLatestRelease(
+                    currentVersion = io.github.introbird.classtrack.BuildConfig.VERSION_NAME
+                )
+            }
+            val checkedAt = System.currentTimeMillis()
+            when (result) {
+                is GitHubReleaseResult.UpdateAvailable -> {
+                    prefs.edit()
+                        .putLong(KEY_LAST_APP_RELEASE_CHECK_MILLIS, checkedAt)
+                        .putString(KEY_LATEST_AVAILABLE_VERSION, result.latestVersion)
+                        .putString(KEY_LATEST_RELEASE_URL, result.releasePageUrl)
+                        .apply()
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppRelease = false,
+                            lastAppReleaseCheckMillis = checkedAt,
+                            latestAvailableVersion = result.latestVersion,
+                            latestReleaseUrl = result.releasePageUrl,
+                            appReleaseCheckError = null
+                        )
+                    }
+                }
+                is GitHubReleaseResult.UpToDate -> {
+                    prefs.edit()
+                        .putLong(KEY_LAST_APP_RELEASE_CHECK_MILLIS, checkedAt)
+                        .remove(KEY_LATEST_AVAILABLE_VERSION)
+                        .remove(KEY_LATEST_RELEASE_URL)
+                        .apply()
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppRelease = false,
+                            lastAppReleaseCheckMillis = checkedAt,
+                            latestAvailableVersion = null,
+                            latestReleaseUrl = null,
+                            appReleaseCheckError = null
+                        )
+                    }
+                    if (force) {
+                        showNotice("You have the latest version (${result.currentVersion}).")
+                    }
+                }
+                is GitHubReleaseResult.Failure -> {
+                    prefs.edit().putLong(KEY_LAST_APP_RELEASE_CHECK_MILLIS, checkedAt).apply()
+                    _uiState.update {
+                        it.copy(
+                            isCheckingAppRelease = false,
+                            lastAppReleaseCheckMillis = checkedAt,
+                            appReleaseCheckError = result.reason
+                        )
+                    }
+                    if (force) {
+                        showNotice("Could not check for new versions right now.")
+                    }
+                }
+            }
+        }
     }
 
     fun toggleSettingsSection(sectionKey: String) {
@@ -2019,6 +2234,24 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(mutedAssessmentIds = updatedMuted) }
     }
 
+    fun enableAssessmentAlertsFromCard(eventId: String) {
+        prefs.edit().putBoolean(KEY_NOTIFY_ASSESSMENTS, true).apply()
+        val updatedMuted = ReminderScheduler.setAssessmentReminderEnabled(
+            context = getApplication(),
+            eventId = eventId,
+            enabled = true
+        )
+        _uiState.update {
+            it.copy(
+                notifyAssessments = true,
+                mutedAssessmentIds = updatedMuted
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            ReminderScheduler.rescheduleFromStorage(getApplication())
+        }
+    }
+
     fun setNotifyAnnouncements(enabled: Boolean) {
         feedPrefs.setNotifyAnnouncementsEnabled(enabled)
         _uiState.update { it.copy(notifyAnnouncements = enabled) }
@@ -2033,6 +2266,176 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         val valid = minutes.coerceIn(5, 30)
         prefs.edit().putInt(KEY_NOTIFY_LEAD_MINUTES, valid).apply()
         _uiState.update { it.copy(notifyLeadMinutes = valid) }
+    }
+
+    fun applyRecommendedAlertDefaults() {
+        prefs.edit()
+            .putBoolean(KEY_NOTIFY_CLASSES, NotificationDefaults.DEFAULT_NOTIFY_CLASSES)
+            .putBoolean(KEY_NOTIFY_PERSONAL, NotificationDefaults.DEFAULT_NOTIFY_PERSONAL)
+            .putBoolean(KEY_NOTIFY_DEADLINES, NotificationDefaults.DEFAULT_NOTIFY_DEADLINES)
+            .putBoolean(KEY_NOTIFY_ASSESSMENTS, NotificationDefaults.DEFAULT_NOTIFY_ASSESSMENTS)
+            .putBoolean(KEY_ALERTS_RECOMMENDED_CARD_DISMISSED, true)
+            .putBoolean(KEY_ALERTS_PERMISSION_DECLINED, false)
+            .putBoolean(KEY_ALERTS_QUIET_CARD_DISMISSED, true)
+            .apply()
+        feedPrefs.setNotifyAnnouncementsEnabled(NotificationDefaults.DEFAULT_NOTIFY_ANNOUNCEMENTS)
+        feedPrefs.setNotifyScheduleChangesEnabled(NotificationDefaults.DEFAULT_NOTIFY_SCHEDULE_CHANGES)
+        _uiState.update {
+            it.copy(
+                notifyClasses = NotificationDefaults.DEFAULT_NOTIFY_CLASSES,
+                notifyPersonal = NotificationDefaults.DEFAULT_NOTIFY_PERSONAL,
+                notifyDeadlines = NotificationDefaults.DEFAULT_NOTIFY_DEADLINES,
+                notifyAssessments = NotificationDefaults.DEFAULT_NOTIFY_ASSESSMENTS,
+                notifyAnnouncements = NotificationDefaults.DEFAULT_NOTIFY_ANNOUNCEMENTS,
+                notifyScheduleChanges = NotificationDefaults.DEFAULT_NOTIFY_SCHEDULE_CHANGES,
+                showFriendlyAlertsOnboarding = false,
+                showRecommendedAlertsCard = false,
+                showQuietTurnOnAlertsCard = false
+            )
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            ReminderScheduler.rescheduleFromStorage(getApplication())
+        }
+    }
+
+    fun declineFriendlyAlertsOnboarding() {
+        prefs.edit()
+            .putBoolean(KEY_ALERTS_ONBOARDING_SHOWN, true)
+            .putBoolean(KEY_ALERTS_PERMISSION_DECLINED, true)
+            .putBoolean(KEY_ALERTS_QUIET_CARD_DISMISSED, false)
+            .apply()
+        _uiState.update {
+            it.copy(
+                showFriendlyAlertsOnboarding = false,
+                showQuietTurnOnAlertsCard = true
+            )
+        }
+    }
+
+    fun dismissRecommendedAlertsCard() {
+        prefs.edit().putBoolean(KEY_ALERTS_RECOMMENDED_CARD_DISMISSED, true).apply()
+        _uiState.update { it.copy(showRecommendedAlertsCard = false) }
+    }
+
+    fun dismissQuietTurnOnAlertsCard() {
+        prefs.edit().putBoolean(KEY_ALERTS_QUIET_CARD_DISMISSED, true).apply()
+        _uiState.update { it.copy(showQuietTurnOnAlertsCard = false) }
+    }
+
+    // --- Stage 9: Setup Link, Details with AI, Tips, What's new ---
+
+    fun handleIncomingSetupLink(rawUri: String) {
+        when (val result = SetupLinkParser.parse(rawUri)) {
+            is SetupLinkParseResult.Valid -> {
+                _uiState.update { it.copy(pendingSetupLink = result) }
+            }
+            is SetupLinkParseResult.Invalid -> {
+                showNotice("That setup link could not be opened: ${result.reason}")
+            }
+        }
+    }
+
+    fun confirmSetupLink() {
+        val pending = _uiState.value.pendingSetupLink ?: return
+        _uiState.update { it.copy(pendingSetupLink = null) }
+        useTestedManifestUrl(pending.manifestUrl)
+    }
+
+    fun dismissSetupLink() {
+        _uiState.update { it.copy(pendingSetupLink = null) }
+    }
+
+    fun openAddDetailsWithAi() {
+        _uiState.update { it.copy(isAddDetailsWithAiOpen = true) }
+    }
+
+    fun closeAddDetailsWithAi() {
+        _uiState.update { it.copy(isAddDetailsWithAiOpen = false) }
+    }
+
+    fun importDetailsCsv(rawCsv: String) {
+        viewModelScope.launch {
+            val parseResult = DetailsCsvParser.parse(rawCsv)
+            if (parseResult.errorMessage != null) {
+                showNotice(parseResult.errorMessage)
+                return@launch
+            }
+            val masterEvents = compositeSchedule.value.events
+            val holidays = holidayRepository.getAllHolidays().first()
+            val holidayDates = holidays.map { it.date.trim() }.toSet()
+            val report = DetailsOverlayMatcher.matchAndBuild(
+                parsedRows = parseResult.rows,
+                masterEvents = masterEvents,
+                holidayDates = holidayDates,
+                skippedInvalidRows = parseResult.skippedInvalidRows
+            )
+            withContext(Dispatchers.IO) {
+                if (report.savedDetails.isNotEmpty()) {
+                    importedEventDetailDao.upsertAll(report.savedDetails)
+                }
+            }
+            _uiState.update { it.copy(lastDetailsImportReport = report) }
+            showNotice(report.summaryLine)
+            WidgetScheduler.triggerRefreshAsync(getApplication())
+        }
+    }
+
+    fun clearAllImportedDetails() {
+        viewModelScope.launch(Dispatchers.IO) {
+            importedEventDetailDao.deleteAll()
+            WidgetScheduler.triggerRefreshAsync(getApplication())
+        }
+        _uiState.update { it.copy(lastDetailsImportReport = null) }
+        showNotice("Cleared all imported details.")
+    }
+
+    fun clearImportedDetailsForSubject(normalizedSubject: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            importedEventDetailDao.deleteBySubject(normalizedSubject)
+            WidgetScheduler.triggerRefreshAsync(getApplication())
+        }
+        showNotice("Cleared imported details for that subject.")
+    }
+
+    fun openTipsScreen() {
+        prefs.edit().putBoolean(KEY_TIPS_SEEN, true).apply()
+        _uiState.update { it.copy(isTipsScreenOpen = true, hasUnreadTips = false) }
+    }
+
+    fun closeTipsScreen() {
+        _uiState.update { it.copy(isTipsScreenOpen = false) }
+    }
+
+    fun setShowTipOfTheDay(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_SHOW_TIP_OF_THE_DAY, enabled).apply()
+        _uiState.update { it.copy(showTipOfTheDay = enabled) }
+    }
+
+    fun dismissTipOfTheDayToday() {
+        val todayIso = LocalDate.now().toString()
+        prefs.edit().putString(KEY_TIP_OF_DAY_DISMISSED_DATE, todayIso).apply()
+        _uiState.update { it.copy(tipOfTheDayDismissedDate = todayIso) }
+    }
+
+    fun dismissWhatsNewDialog() {
+        prefs.edit().putBoolean(KEY_WHATS_NEW_V9_SHOWN, true).apply()
+        _uiState.update { it.copy(showWhatsNewDialog = false) }
+    }
+
+    fun recordAlertsPermissionResult(granted: Boolean) {
+        if (granted) {
+            prefs.edit()
+                .putBoolean(KEY_ALERTS_PERMISSION_DECLINED, false)
+                .putBoolean(KEY_ALERTS_QUIET_CARD_DISMISSED, true)
+                .apply()
+            _uiState.update { it.copy(showQuietTurnOnAlertsCard = false) }
+        } else {
+            prefs.edit()
+                .putBoolean(KEY_ALERTS_PERMISSION_DECLINED, true)
+                .putBoolean(KEY_ALERTS_QUIET_CARD_DISMISSED, false)
+                .apply()
+            _uiState.update { it.copy(showQuietTurnOnAlertsCard = true) }
+        }
     }
 
     fun reopenOnboarding() {
@@ -2153,7 +2556,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                 FeedCheckOutcome.UpToDate -> showNotice(latestReport?.summaryLine ?: "Up to date")
                 is FeedCheckOutcome.Error -> showNotice(outcome.message)
                 is FeedCheckOutcome.NeedsConfirmation -> {
-                    if (outcome.newUnreadAnnouncements > 0) {
+                    if (outcome.newAnnouncementItems.isNotEmpty()) {
+                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                            getApplication(),
+                            outcome.newAnnouncementItems
+                        )
+                    } else if (outcome.newUnreadAnnouncements > 0) {
                         ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                             getApplication(),
                             outcome.newUnreadAnnouncements
@@ -2167,7 +2575,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update { it.copy(pendingFeedProposal = outcome.proposal) }
                 }
                 is FeedCheckOutcome.AppliedSilently -> {
-                    if (outcome.newUnreadAnnouncements > 0) {
+                    if (outcome.newAnnouncementItems.isNotEmpty()) {
+                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                            getApplication(),
+                            outcome.newAnnouncementItems
+                        )
+                    } else if (outcome.newUnreadAnnouncements > 0) {
                         ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                             getApplication(),
                             outcome.newUnreadAnnouncements
@@ -2234,7 +2647,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                 refreshCachedFeedUiState()
                 when (outcome) {
                     is FeedCheckOutcome.NeedsConfirmation -> {
-                        if (outcome.newUnreadAnnouncements > 0) {
+                        if (outcome.newAnnouncementItems.isNotEmpty()) {
+                            ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                                getApplication(),
+                                outcome.newAnnouncementItems
+                            )
+                        } else if (outcome.newUnreadAnnouncements > 0) {
                             ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                                 getApplication(),
                                 outcome.newUnreadAnnouncements
@@ -2247,7 +2665,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                         }
                     }
                     is FeedCheckOutcome.AppliedSilently -> {
-                        if (outcome.newUnreadAnnouncements > 0) {
+                        if (outcome.newAnnouncementItems.isNotEmpty()) {
+                            ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                                getApplication(),
+                                outcome.newAnnouncementItems
+                            )
+                        } else if (outcome.newUnreadAnnouncements > 0) {
                             ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                                 getApplication(),
                                 outcome.newUnreadAnnouncements
@@ -2289,9 +2712,17 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             )
         }
         val state = _uiState.value
+        if (state.tellMeAboutNewVersions) {
+            checkLatestAppRelease(force = false)
+        }
         if (!state.isOnboardingDone || !state.autoUpdateFeeds) return
         if (!FeedConfig.isManifestConfigured(state.manifestUrl)) return
-        if (!FeedSyncScheduler.isStale(latestLastCheck, frequency = state.feedCheckFrequency)) return
+        val shouldRun = AppOpenCheckThrottle.shouldRunAppOpenCheck(
+            lastSuccessMillis = feedPrefs.getLastSuccessfulCheckTime(),
+            lastFailureMillis = feedPrefs.getLastFailedCheckTime(),
+            nowMillis = System.currentTimeMillis()
+        )
+        if (!shouldRun) return
         if (state.isCheckingFeeds) return
 
         viewModelScope.launch {
@@ -2319,7 +2750,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             refreshCachedFeedUiState()
             when (outcome) {
                 is FeedCheckOutcome.NeedsConfirmation -> {
-                    if (outcome.newUnreadAnnouncements > 0) {
+                    if (outcome.newAnnouncementItems.isNotEmpty()) {
+                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                            getApplication(),
+                            outcome.newAnnouncementItems
+                        )
+                    } else if (outcome.newUnreadAnnouncements > 0) {
                         ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                             getApplication(),
                             outcome.newUnreadAnnouncements
@@ -2333,7 +2769,12 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                     _uiState.update { it.copy(pendingFeedProposal = outcome.proposal) }
                 }
                 is FeedCheckOutcome.AppliedSilently -> {
-                    if (outcome.newUnreadAnnouncements > 0) {
+                    if (outcome.newAnnouncementItems.isNotEmpty()) {
+                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                            getApplication(),
+                            outcome.newAnnouncementItems
+                        )
+                    } else if (outcome.newUnreadAnnouncements > 0) {
                         ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                             getApplication(),
                             outcome.newUnreadAnnouncements
@@ -3051,7 +3492,21 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         private const val KEY_LIGHT_THEME_ID = "light_theme_id"
         private const val KEY_DARK_THEME_ID = "dark_theme_id"
         private const val KEY_SHOW_SUBJECT_BANNERS = "show_subject_banners"
+        private const val KEY_SHOW_MONTH_POSTINGS = "show_month_postings"
         private const val KEY_ENABLE_EVENT_EFFECTS = "enable_event_effects"
+        private const val KEY_TELL_ME_ABOUT_NEW_VERSIONS = "tell_me_about_new_versions"
+        private const val KEY_LATEST_AVAILABLE_VERSION = "latest_available_version"
+        private const val KEY_LATEST_RELEASE_URL = "latest_release_url"
+        private const val KEY_DISMISSED_UPDATE_VERSION = "dismissed_update_version"
+        private const val KEY_LAST_APP_RELEASE_CHECK_MILLIS = "last_app_release_check_millis"
+        private const val KEY_ALERTS_ONBOARDING_SHOWN = "alerts_onboarding_shown"
+        private const val KEY_ALERTS_RECOMMENDED_CARD_DISMISSED = "alerts_recommended_card_dismissed"
+        private const val KEY_ALERTS_PERMISSION_DECLINED = "alerts_permission_declined"
+        private const val KEY_ALERTS_QUIET_CARD_DISMISSED = "alerts_quiet_card_dismissed"
+        private const val KEY_TIPS_SEEN = "tips_seen_v1"
+        private const val KEY_SHOW_TIP_OF_THE_DAY = "show_tip_of_the_day"
+        private const val KEY_TIP_OF_DAY_DISMISSED_DATE = "tip_of_day_dismissed_date"
+        private const val KEY_WHATS_NEW_V9_SHOWN = "whats_new_v9_shown"
         private const val KEY_SETTINGS_EXPANDED_SECTIONS = "settings_expanded_sections"
     }
 }

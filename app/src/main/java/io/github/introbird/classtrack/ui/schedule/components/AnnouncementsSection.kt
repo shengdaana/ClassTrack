@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import io.github.introbird.classtrack.R
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -56,6 +61,7 @@ import io.github.introbird.classtrack.ui.common.AttachmentDownloadActionRow
 import io.github.introbird.classtrack.ui.common.AttachmentDownloadedLabel
 import io.github.introbird.classtrack.ui.common.ExternalLinkOpener
 import io.github.introbird.classtrack.ui.common.HyperSectionCard
+import io.github.introbird.classtrack.ui.common.ShowPreviousToggleRow
 import io.github.introbird.classtrack.ui.theme.AppThemeSpec
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
 import java.time.LocalDate
@@ -68,9 +74,13 @@ fun LazyListScope.announcementsListItems(
     today: LocalDate,
     theme: AppThemeSpec,
     onMarkRead: (String) -> Unit,
-    onShowNotice: (String) -> Unit
+    onShowNotice: (String) -> Unit,
+    initialExpandedAnnouncementId: String? = null,
+    previousAnnouncements: List<FeedAnnouncement> = emptyList(),
+    showPrevious: Boolean = false,
+    onToggleShowPrevious: (() -> Unit)? = null
 ) {
-    if (announcements.isEmpty()) {
+    if (announcements.isEmpty() && previousAnnouncements.isEmpty()) {
         item(key = "empty_announcements_state") {
             HyperSectionCard(
                 modifier = Modifier.testTag("empty_announcements_card"),
@@ -119,8 +129,31 @@ fun LazyListScope.announcementsListItems(
                 isRead = item.id in readIds,
                 today = today,
                 onMarkRead = { onMarkRead(item.id) },
-                onShowNotice = onShowNotice
+                onShowNotice = onShowNotice,
+                initiallyExpanded = item.id == initialExpandedAnnouncementId
             )
+        }
+        if (previousAnnouncements.isNotEmpty() && onToggleShowPrevious != null) {
+            item(key = "announcements_show_previous_toggle") {
+                ShowPreviousToggleRow(
+                    count = previousAnnouncements.size,
+                    expanded = showPrevious,
+                    onToggle = onToggleShowPrevious,
+                    testTag = "toggle_previous_announcements"
+                )
+            }
+            if (showPrevious) {
+                items(previousAnnouncements, key = { "prev_announcement_${it.id}" }) { item ->
+                    AnnouncementCard(
+                        announcement = item,
+                        isRead = item.id in readIds,
+                        today = today,
+                        onMarkRead = { onMarkRead(item.id) },
+                        onShowNotice = onShowNotice,
+                        initiallyExpanded = item.id == initialExpandedAnnouncementId
+                    )
+                }
+            }
         }
     }
 }
@@ -132,11 +165,17 @@ fun AnnouncementCard(
     today: LocalDate,
     onMarkRead: () -> Unit,
     onShowNotice: (String) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initiallyExpanded: Boolean = false
 ) {
     val theme = LocalAppTheme.current
     val context = LocalContext.current
-    var isExpanded by remember(announcement.id) { mutableStateOf(false) }
+    var isExpanded by remember(announcement.id) { mutableStateOf(initiallyExpanded) }
+    LaunchedEffect(initiallyExpanded) {
+        if (initiallyExpanded) {
+            isExpanded = true
+        }
+    }
 
     val formattedDate = remember(announcement.date, today) {
         formatAnnouncementDate(announcement.date, today)
@@ -168,14 +207,32 @@ fun AnnouncementCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     if (!isRead) {
+                        val unreadDesc = stringResource(R.string.announcements_unread_dot_desc)
                         Box(
                             modifier = Modifier
                                 .size(8.dp)
                                 .clip(CircleShape)
                                 .background(theme.examAccent)
+                                .semantics { contentDescription = unreadDesc }
                                 .testTag("announcement_unread_dot_${announcement.id}")
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(theme.examAccent.copy(alpha = if (theme.isDark) 0.22f else 0.14f))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .testTag("announcement_new_badge_${announcement.id}")
+                        ) {
+                            Text(
+                                text = stringResource(R.string.announcements_new_badge),
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = theme.examAccent,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
                     Text(
                         text = announcement.title,

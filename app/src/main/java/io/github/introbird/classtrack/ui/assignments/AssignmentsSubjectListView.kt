@@ -44,6 +44,7 @@ import io.github.introbird.classtrack.ui.schedule.SubjectAssignmentSummary
 import io.github.introbird.classtrack.ui.schedule.components.SettingsHeaderButton
 import io.github.introbird.classtrack.ui.theme.AppThemeSpec
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
+import io.github.introbird.classtrack.ui.tips.TipOfTheDayCard
 
 @Composable
 fun AssignmentsSubjectListView(
@@ -53,7 +54,10 @@ fun AssignmentsSubjectListView(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    isCurrentTab: Boolean = true
+    isCurrentTab: Boolean = true,
+    showTipOfTheDay: Boolean = false,
+    onOpenTips: () -> Unit = {},
+    onDismissTipOfTheDay: () -> Unit = {}
 ) {
     val theme = LocalAppTheme.current
     val screenBg = theme.screenBg
@@ -119,6 +123,14 @@ fun AssignmentsSubjectListView(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (showTipOfTheDay) {
+                    item(key = "assignments_tip_of_the_day") {
+                        TipOfTheDayCard(
+                            onOpenTips = onOpenTips,
+                            onDismiss = onDismissTipOfTheDay
+                        )
+                    }
+                }
                 if (subjects.isEmpty()) {
                     item(key = "assignments_empty") {
                         AssignmentsEmptyCard(

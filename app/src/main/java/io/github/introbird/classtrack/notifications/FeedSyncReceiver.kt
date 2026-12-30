@@ -38,7 +38,12 @@ class FeedSyncReceiver : BroadcastReceiver() {
                             isNextClass = false
                         )
                     }
-                    if (outcome.newUnreadAnnouncements > 0) {
+                    if (outcome.newAnnouncementItems.isNotEmpty()) {
+                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                            context = appContext,
+                            incomingAnnouncements = outcome.newAnnouncementItems
+                        )
+                    } else if (outcome.newUnreadAnnouncements > 0) {
                         ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
                             context = appContext,
                             newAnnouncementCount = outcome.newUnreadAnnouncements
@@ -50,11 +55,20 @@ class FeedSyncReceiver : BroadcastReceiver() {
                             .getString("batch", null)
                         ClassTrackAlarmReceiver.postScheduleChangeDigestIfNeeded(appContext, batchCode)
                     }
-                } else if (outcome is FeedCheckOutcome.NeedsConfirmation && outcome.newUnreadAnnouncements > 0) {
-                    ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
-                        context = appContext,
-                        newAnnouncementCount = outcome.newUnreadAnnouncements
-                    )
+                } else if (outcome is FeedCheckOutcome.NeedsConfirmation &&
+                    (outcome.newAnnouncementItems.isNotEmpty() || outcome.newUnreadAnnouncements > 0)
+                ) {
+                    if (outcome.newAnnouncementItems.isNotEmpty()) {
+                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                            context = appContext,
+                            incomingAnnouncements = outcome.newAnnouncementItems
+                        )
+                    } else {
+                        ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
+                            context = appContext,
+                            newAnnouncementCount = outcome.newUnreadAnnouncements
+                        )
+                    }
                 }
                 ReminderScheduler.rescheduleFromStorage(appContext)
                 WidgetScheduler.refreshAllWidgets(appContext)

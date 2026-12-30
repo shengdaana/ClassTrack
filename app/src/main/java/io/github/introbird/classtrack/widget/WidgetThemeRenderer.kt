@@ -3,17 +3,24 @@ package io.github.introbird.classtrack.widget
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
 import android.view.View
 import android.widget.RemoteViews
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.content.ContextCompat
 import io.github.introbird.classtrack.MainActivity
 import io.github.introbird.classtrack.R
+import io.github.introbird.classtrack.domain.common.AssessmentUrgency
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
 import io.github.introbird.classtrack.notifications.ClassTrackAlarmReceiver
+import io.github.introbird.classtrack.ui.theme.AppThemeId
+import io.github.introbird.classtrack.ui.theme.AppThemeSpec
+import io.github.introbird.classtrack.ui.theme.AppThemes
+import io.github.introbird.classtrack.ui.theme.AppearanceMode
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -189,14 +196,22 @@ object WidgetThemeRenderer {
         use24Hour: Boolean = TimeFormatHelper.resolveUse24Hour(context)
     ): RemoteViews {
         val views = RemoteViews(context.packageName, R.layout.widget_exam_countdown)
+        val activeTheme = resolveActiveWidgetTheme(context)
         views.setOnClickPendingIntent(
             R.id.widget_exam_root,
-            createOpenAssessmentsIntent(context)
+            createOpenAssessmentsIntent(context, data.eventId)
         )
         views.setOnClickPendingIntent(
             R.id.widget_exam_refresh_btn,
             createManualRefreshIntent(context, REQUEST_REFRESH_BASE + 3)
         )
+
+        views.setInt(R.id.widget_exam_root, "setBackgroundColor", activeTheme.surfaceBg.toArgb())
+        views.setTextColor(R.id.widget_exam_header_pill, activeTheme.textSecondary.toArgb())
+        views.setTextColor(R.id.widget_exam_empty, activeTheme.textPrimary.toArgb())
+        views.setTextColor(R.id.widget_exam_title, activeTheme.textPrimary.toArgb())
+        views.setTextColor(R.id.widget_exam_datetime, activeTheme.textSecondary.toArgb())
+        views.setTextColor(R.id.widget_exam_updated, activeTheme.textSecondary.toArgb())
 
         if (!data.hasAssessment) {
             views.setViewVisibility(R.id.widget_exam_empty, View.VISIBLE)
@@ -204,18 +219,67 @@ object WidgetThemeRenderer {
         } else {
             views.setViewVisibility(R.id.widget_exam_empty, View.GONE)
             views.setViewVisibility(R.id.widget_exam_content, View.VISIBLE)
-            views.setTextViewText(R.id.widget_exam_days_left, data.daysNumberOrWord)
+
+            val (blockBg, blockFg) = when (data.urgency) {
+                AssessmentUrgency.SAFE -> activeTheme.urgencySafeBg.toArgb() to activeTheme.urgencySafeFg.toArgb()
+                AssessmentUrgency.SOON -> activeTheme.urgencySoonBg.toArgb() to activeTheme.urgencySoonFg.toArgb()
+                AssessmentUrgency.URGENT -> activeTheme.urgencyUrgentBg.toArgb() to activeTheme.urgencyUrgentFg.toArgb()
+                AssessmentUrgency.PAST, null -> activeTheme.surfaceVariantBg.toArgb() to activeTheme.textSecondary.toArgb()
+            }
+            views.setInt(R.id.widget_exam_urgency_block, "setBackgroundColor", blockBg)
+
+            val raw = data.daysNumberOrWord.trim()
+            val (primaryText, secondaryText) = when {
+                raw.equals("Now", ignoreCase = true) -> "Now" to null
+                raw.equals("Today", ignoreCase = true) -> "Today" to null
+                raw.equals("Tomorrow", ignoreCase = true) -> "1" to "day"
+                raw.endsWith(" days", ignoreCase = true) -> raw.removeSuffix(" days").trim() to "days"
+                raw.endsWith(" day", ignoreCase = true) -> raw.removeSuffix(" day").trim() to "day"
+                else -> raw to data.daysUnitLabel
+            }
+
+            views.setTextViewText(R.id.widget_exam_days_left, primaryText)
+            views.setTextColor(R.id.widget_exam_days_left, blockFg)
+            if (!secondaryText.isNullOrBlank()) {
+                views.setViewVisibility(R.id.widget_exam_days_unit, View.VISIBLE)
+                views.setTextViewText(R.id.widget_exam_days_unit, secondaryText)
+                views.setTextColor(R.id.widget_exam_days_unit, blockFg)
+            } else {
+                views.setViewVisibility(R.id.widget_exam_days_unit, View.GONE)
+            }
+
             views.setTextViewText(R.id.widget_exam_title, data.title)
             views.setTextViewText(R.id.widget_exam_datetime, data.dateTimeLine)
         }
 
-        val iconTint = ContextCompat.getColor(context, R.color.widget_secondary_on_bg)
+        val iconTint = activeTheme.textPrimary.toArgb()
         views.setInt(R.id.widget_exam_refresh_icon, "setColorFilter", iconTint)
         views.setTextViewText(
             R.id.widget_exam_updated,
             formatUpdatedStatus(updatedAtMillis, isUpdating, use24Hour)
         )
         return views
+    }
+
+    private fun resolveActiveWidgetTheme(context: Context): AppThemeSpec {
+        val prefs = context.applicationContext.getSharedPreferences("classtrack_settings", Context.MODE_PRIVATE)
+        val appearanceMode = AppearanceMode.fromPrefValue(prefs.getString("appearance_mode", null))
+        val lightThemeId = AppThemeId.fromPrefValue(
+            prefs.getString("light_theme_id", null),
+            AppThemeId.CLASSIC_LIGHT
+        )
+        val darkThemeId = AppThemeId.fromPrefValue(
+            prefs.getString("dark_theme_id", null),
+            AppThemeId.CLASSIC_DARK
+        )
+        val nightMask = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val isSystemDark = nightMask == Configuration.UI_MODE_NIGHT_YES
+        return AppThemes.resolveActiveTheme(
+            appearanceMode = appearanceMode,
+            lightThemeId = lightThemeId,
+            darkThemeId = darkThemeId,
+            isSystemDark = isSystemDark
+        )
     }
 
     internal fun segmentedProgressBitmap(
@@ -317,7 +381,10 @@ object WidgetThemeRenderer {
         )
     }
 
-    private fun createOpenAssessmentsIntent(context: Context): PendingIntent {
+    private fun createOpenAssessmentsIntent(
+        context: Context,
+        eventId: String? = null
+    ): PendingIntent {
         val intent = Intent(context, MainActivity::class.java).apply {
             action = ClassTrackAlarmReceiver.ACTION_OPEN_DAY_FROM_NOTIFICATION
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -327,6 +394,9 @@ object WidgetThemeRenderer {
                 ClassTrackAlarmReceiver.EXTRA_TARGET_PLANNER_TAB,
                 ClassTrackAlarmReceiver.PLANNER_TAB_ASSESSMENTS
             )
+            if (!eventId.isNullOrBlank()) {
+                putExtra(ClassTrackAlarmReceiver.EXTRA_TARGET_EVENT_ID, eventId)
+            }
         }
         return PendingIntent.getActivity(
             context,

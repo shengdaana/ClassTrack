@@ -13,7 +13,10 @@ import androidx.core.content.ContextCompat
 import io.github.introbird.classtrack.MainActivity
 import io.github.introbird.classtrack.R
 import io.github.introbird.classtrack.data.db.AppDatabase
+import io.github.introbird.classtrack.domain.feed.FeedAnnouncement
 import io.github.introbird.classtrack.domain.feed.FeedPreferences
+import io.github.introbird.classtrack.domain.notifications.AnnouncementNotificationPlan
+import io.github.introbird.classtrack.domain.notifications.AnnouncementNotificationPlanner
 import io.github.introbird.classtrack.domain.notifications.NotificationTriggerCalculator
 import io.github.introbird.classtrack.domain.notifications.ScheduleChangeAlertHelper
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
@@ -37,6 +40,7 @@ class ClassTrackAlarmReceiver : BroadcastReceiver() {
                 val eventDateIso = intent.getStringExtra(EXTRA_EVENT_DATE)
                 val autoCancelAtMillis = intent.getLongExtra(EXTRA_AUTO_CANCEL_AT_MILLIS, -1L)
                 val isNextClass = intent.getBooleanExtra(EXTRA_IS_NEXT_CLASS, false)
+                val targetEventId = intent.getStringExtra(EXTRA_TARGET_EVENT_ID)
 
                 if (isNextClass && autoCancelAtMillis > 0L && System.currentTimeMillis() >= autoCancelAtMillis) {
                     // Class has already started before alarm fired; don't post a stale "Next:" banner
@@ -51,7 +55,8 @@ class ClassTrackAlarmReceiver : BroadcastReceiver() {
                     body = body,
                     eventDateIso = eventDateIso,
                     autoCancelAtMillis = autoCancelAtMillis.takeIf { it > 0L },
-                    isNextClass = isNextClass
+                    isNextClass = isNextClass,
+                    targetEventId = targetEventId
                 )
             }
 
@@ -95,6 +100,88 @@ class ClassTrackAlarmReceiver : BroadcastReceiver() {
         const val EXTRA_TARGET_NAV_TAB = "extra_target_nav_tab"
         const val NAV_TAB_ASSIGNMENTS = "assignments"
         const val EXTRA_TARGET_ASSIGNMENT_ID = "extra_target_assignment_id"
+        const val EXTRA_TARGET_ANNOUNCEMENT_ID = "extra_target_announcement_id"
+        const val EXTRA_TARGET_EVENT_ID = "extra_target_event_id"
+
+        fun postAnnouncementNotifications(
+            context: Context,
+            incomingAnnouncements: List<FeedAnnouncement>
+        ): Boolean {
+            if (incomingAnnouncements.isEmpty()) return false
+            val appContext = context.applicationContext
+            val feedPrefs = FeedPreferences(appContext)
+            if (!feedPrefs.isNotifyAnnouncementsEnabled()) return false
+
+            val plan = AnnouncementNotificationPlanner.plan(
+                incomingAnnouncements = incomingAnnouncements,
+                alreadyNotifiedIds = feedPrefs.getNotifiedAnnouncementIds()
+            )
+            if (plan is AnnouncementNotificationPlan.None) return false
+
+            val idsToMark = when (plan) {
+                is AnnouncementNotificationPlan.Individual -> plan.allIds
+                is AnnouncementNotificationPlan.Summary -> plan.allIds
+                AnnouncementNotificationPlan.None -> emptyList()
+            }
+            // Record immediately so we never notify twice for the same announcement
+            feedPrefs.recordNotifiedAnnouncementIds(idsToMark)
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
+
+            NotificationChannels.ensureCreated(appContext)
+            val manager = NotificationManagerCompat.from(appContext)
+
+            return when (plan) {
+                is AnnouncementNotificationPlan.Individual -> {
+                    var postedAny = false
+                    plan.items.forEach { item ->
+                        val openIntent = Intent(appContext, MainActivity::class.java).apply {
+                            action = ACTION_OPEN_DAY_FROM_NOTIFICATION
+                            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                                Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            putExtra(EXTRA_TARGET_PLANNER_TAB, PLANNER_TAB_ANNOUNCEMENTS)
+                            putExtra(EXTRA_TARGET_ANNOUNCEMENT_ID, item.announcementId)
+                        }
+                        val pendingIntent = PendingIntent.getActivity(
+                            appContext,
+                            item.notificationId,
+                            openIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                        )
+                        val builder = NotificationCompat.Builder(
+                            appContext,
+                            NotificationTriggerCalculator.CHANNEL_ANNOUNCEMENTS
+                        )
+                            .setSmallIcon(R.drawable.ic_notification_classtrack)
+                            .setContentTitle(item.title)
+                            .setContentText(item.previewLine.ifBlank { item.fullText })
+                            .setStyle(NotificationCompat.BigTextStyle().bigText(item.fullText.ifBlank { item.title }))
+                            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                            .setAutoCancel(true)
+                            .setOngoing(false)
+                            .setContentIntent(pendingIntent)
+
+                        try {
+                            manager.notify(item.notificationId, builder.build())
+                            postedAny = true
+                        } catch (_: SecurityException) {
+                            // Gracefully ignore missing notification permission
+                        }
+                    }
+                    postedAny
+                }
+                is AnnouncementNotificationPlan.Summary -> {
+                    postAnnouncementSummaryNotification(appContext, plan.count)
+                }
+                AnnouncementNotificationPlan.None -> false
+            }
+        }
 
         fun postAnnouncementSummaryNotification(
             context: Context,
@@ -188,7 +275,8 @@ class ClassTrackAlarmReceiver : BroadcastReceiver() {
             body: String,
             eventDateIso: String?,
             autoCancelAtMillis: Long?,
-            isNextClass: Boolean
+            isNextClass: Boolean,
+            targetEventId: String? = null
         ): Boolean {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
@@ -206,6 +294,10 @@ class ClassTrackAlarmReceiver : BroadcastReceiver() {
                     Intent.FLAG_ACTIVITY_CLEAR_TOP
                 if (!eventDateIso.isNullOrBlank()) {
                     putExtra(EXTRA_TARGET_DATE, eventDateIso)
+                }
+                if (!targetEventId.isNullOrBlank()) {
+                    putExtra(EXTRA_TARGET_PLANNER_TAB, PLANNER_TAB_ASSESSMENTS)
+                    putExtra(EXTRA_TARGET_EVENT_ID, targetEventId)
                 }
             }
             val contentPendingIntent = PendingIntent.getActivity(

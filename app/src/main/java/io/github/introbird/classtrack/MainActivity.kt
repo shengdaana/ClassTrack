@@ -34,6 +34,9 @@ class MainActivity : ComponentActivity() {
     private var pendingTargetPlannerTab by mutableStateOf<String?>(null)
     private var pendingTargetNavTab by mutableStateOf<String?>(null)
     private var pendingTargetAssignmentId by mutableStateOf<String?>(null)
+    private var pendingTargetAnnouncementId by mutableStateOf<String?>(null)
+    private var pendingTargetEventId by mutableStateOf<String?>(null)
+    private var pendingSetupLinkUri by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,15 +91,21 @@ class MainActivity : ComponentActivity() {
                 }
 
                 val targetPlannerTab = pendingTargetPlannerTab
-                LaunchedEffect(targetPlannerTab) {
-                    when (targetPlannerTab) {
-                        ClassTrackAlarmReceiver.PLANNER_TAB_ANNOUNCEMENTS -> {
-                            scheduleViewModel.openPlannerAnnouncementsFromNotification()
+                val targetAnnouncementId = pendingTargetAnnouncementId
+                val targetEventId = pendingTargetEventId
+                LaunchedEffect(targetPlannerTab, targetAnnouncementId, targetEventId) {
+                    when {
+                        targetPlannerTab == ClassTrackAlarmReceiver.PLANNER_TAB_ANNOUNCEMENTS ||
+                            targetAnnouncementId != null -> {
+                            scheduleViewModel.openPlannerAnnouncementsFromNotification(targetAnnouncementId)
                             pendingTargetPlannerTab = null
+                            pendingTargetAnnouncementId = null
                         }
-                        ClassTrackAlarmReceiver.PLANNER_TAB_ASSESSMENTS -> {
-                            scheduleViewModel.openPlannerAssessmentsFromWidget()
+                        targetPlannerTab == ClassTrackAlarmReceiver.PLANNER_TAB_ASSESSMENTS ||
+                            targetEventId != null -> {
+                            scheduleViewModel.openPlannerAssessmentsFromWidget(targetEventId)
                             pendingTargetPlannerTab = null
+                            pendingTargetEventId = null
                         }
                     }
                 }
@@ -108,6 +117,14 @@ class MainActivity : ComponentActivity() {
                         scheduleViewModel.openAssignmentsFromWidget(targetAssignmentId)
                         pendingTargetNavTab = null
                         pendingTargetAssignmentId = null
+                    }
+                }
+
+                val incomingSetupUri = pendingSetupLinkUri
+                LaunchedEffect(incomingSetupUri) {
+                    if (incomingSetupUri != null) {
+                        scheduleViewModel.handleIncomingSetupLink(incomingSetupUri)
+                        pendingSetupLinkUri = null
                     }
                 }
 
@@ -132,6 +149,11 @@ class MainActivity : ComponentActivity() {
         extractNotificationPlannerTab(intent)?.let { pendingTargetPlannerTab = it }
         extractTargetNavTab(intent)?.let { pendingTargetNavTab = it }
         extractTargetAssignmentId(intent)?.let { pendingTargetAssignmentId = it }
+        extractTargetAnnouncementId(intent)?.let { pendingTargetAnnouncementId = it }
+        extractTargetEventId(intent)?.let { pendingTargetEventId = it }
+        intent?.dataString?.trim()?.takeIf { it.startsWith("classtrack://", ignoreCase = true) }?.let {
+            pendingSetupLinkUri = it
+        }
     }
 
     private fun extractNotificationTargetDate(intent: Intent?): String? {
@@ -154,6 +176,18 @@ class MainActivity : ComponentActivity() {
 
     private fun extractTargetAssignmentId(intent: Intent?): String? {
         return intent?.getStringExtra(ClassTrackAlarmReceiver.EXTRA_TARGET_ASSIGNMENT_ID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun extractTargetAnnouncementId(intent: Intent?): String? {
+        return intent?.getStringExtra(ClassTrackAlarmReceiver.EXTRA_TARGET_ANNOUNCEMENT_ID)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }
+
+    private fun extractTargetEventId(intent: Intent?): String? {
+        return intent?.getStringExtra(ClassTrackAlarmReceiver.EXTRA_TARGET_EVENT_ID)
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
     }

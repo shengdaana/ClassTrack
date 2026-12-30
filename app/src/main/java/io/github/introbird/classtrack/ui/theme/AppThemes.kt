@@ -165,6 +165,12 @@ data class AppThemeSpec(
     val overdueFg: Color,
     val dueSoonBg: Color,
     val dueSoonFg: Color,
+    val urgencySafeBg: Color = dueSoonBg,
+    val urgencySafeFg: Color = dueSoonFg,
+    val urgencySoonBg: Color = dueSoonBg,
+    val urgencySoonFg: Color = dueSoonFg,
+    val urgencyUrgentBg: Color = overdueBg,
+    val urgencyUrgentFg: Color = overdueFg,
     val subjectPalette: List<ThemeEventPair>,
     val faPalette: List<ThemeEventPair> = subjectPalette,
     val explicitColorPairs: Map<Int, ThemeEventPair> = emptyMap(),
@@ -825,6 +831,12 @@ object AppThemes {
         overdueFg = ClassicLightOnErrorContainer,
         dueSoonBg = BaseHoliday.copy(alpha = 0.16f),
         dueSoonFg = ClassicLightDueSoonFg,
+        urgencySafeBg = lerp(ClassicLightBg, BasePractical, 0.22f),
+        urgencySafeFg = accessibleDarkShade(BasePractical, lerp(ClassicLightBg, BasePractical, 0.22f), DeepBlack),
+        urgencySoonBg = lerp(ClassicLightBg, BaseHoliday, 0.24f),
+        urgencySoonFg = accessibleDarkShade(BaseHoliday, lerp(ClassicLightBg, BaseHoliday, 0.24f), DeepBlack),
+        urgencyUrgentBg = lerp(ClassicLightBg, BaseExam, 0.22f),
+        urgencyUrgentFg = accessibleDarkShade(BaseExam, lerp(ClassicLightBg, BaseExam, 0.22f), DeepBlack),
         subjectPalette = CLASSIC_SUBJECT_BASES.map { base ->
             val bg = lerp(ClassicLightBg, base, 0.24f)
             ThemeEventPair(base, bg, accessibleDarkShade(base, bg, DeepBlack))
@@ -933,6 +945,12 @@ object AppThemes {
         overdueFg = ClassicDarkOverdueFg,
         dueSoonBg = BaseHoliday.copy(alpha = 0.26f),
         dueSoonFg = ClassicDarkDueSoonFg,
+        urgencySafeBg = lerp(ClassicDarkBg, BasePractical, 0.34f),
+        urgencySafeFg = accessibleLightShade(BasePractical, lerp(ClassicDarkBg, BasePractical, 0.34f), PureWhite),
+        urgencySoonBg = lerp(ClassicDarkBg, BaseHoliday, 0.34f),
+        urgencySoonFg = accessibleLightShade(BaseHoliday, lerp(ClassicDarkBg, BaseHoliday, 0.34f), PureWhite),
+        urgencyUrgentBg = lerp(ClassicDarkBg, BaseExam, 0.34f),
+        urgencyUrgentFg = accessibleLightShade(BaseExam, lerp(ClassicDarkBg, BaseExam, 0.34f), PureWhite),
         subjectPalette = CLASSIC_SUBJECT_BASES.map { base ->
             val bg = lerp(ClassicDarkBg, base, 0.34f)
             ThemeEventPair(base, bg, accessibleLightShade(base, bg, PureWhite))
@@ -1041,6 +1059,12 @@ object AppThemes {
         overdueFg = ClassicLightOnErrorContainer,
         dueSoonBg = CitrusMicroBg,
         dueSoonFg = CitrusMicroText,
+        urgencySafeBg = lerp(PureWhite, BasePractical, 0.20f),
+        urgencySafeFg = accessibleDarkShade(BasePractical, lerp(PureWhite, BasePractical, 0.20f), DeepBlack),
+        urgencySoonBg = lerp(PureWhite, BaseHoliday, 0.24f),
+        urgencySoonFg = accessibleDarkShade(BaseHoliday, lerp(PureWhite, BaseHoliday, 0.24f), DeepBlack),
+        urgencyUrgentBg = lerp(PureWhite, BaseExam, 0.20f),
+        urgencyUrgentFg = accessibleDarkShade(BaseExam, lerp(PureWhite, BaseExam, 0.20f), DeepBlack),
         subjectPalette = listOf(
             CitrusMicroPair,
             CitrusPharmPair,
@@ -1168,6 +1192,12 @@ object AppThemes {
         overdueFg = OceanPersonalText,
         dueSoonBg = OceanMicroBg,
         dueSoonFg = OceanMicroText,
+        urgencySafeBg = lerp(OceanScreenBg, BasePractical, 0.34f),
+        urgencySafeFg = accessibleLightShade(BasePractical, lerp(OceanScreenBg, BasePractical, 0.34f), PureWhite),
+        urgencySoonBg = lerp(OceanScreenBg, OceanSoftAmber, 0.30f),
+        urgencySoonFg = accessibleLightShade(OceanSoftAmber, lerp(OceanScreenBg, OceanSoftAmber, 0.30f), PureWhite),
+        urgencyUrgentBg = lerp(OceanScreenBg, OceanSoftCoral, 0.32f),
+        urgencyUrgentFg = accessibleLightShade(OceanSoftCoral, lerp(OceanScreenBg, OceanSoftCoral, 0.32f), PureWhite),
         subjectPalette = listOf(
             OceanMicroPair,
             OceanPharmPair,

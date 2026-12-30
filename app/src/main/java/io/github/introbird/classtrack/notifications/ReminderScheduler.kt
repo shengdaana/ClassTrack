@@ -31,6 +31,7 @@ object ReminderScheduler {
     private const val KEY_NOTIFY_ASSESSMENTS = "notify_assessments"
     private const val KEY_NOTIFY_LEAD_MINUTES = "notify_lead_minutes"
     private const val KEY_MUTED_ASSESSMENT_IDS = "muted_assessment_ids"
+    private const val KEY_MUTED_ASSIGNMENT_IDS = "muted_assignment_ids"
 
     fun readPreferences(context: Context): NotificationPreferences {
         val prefs = context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
@@ -41,6 +42,7 @@ object ReminderScheduler {
             leadMinutes = prefs.getInt(KEY_NOTIFY_LEAD_MINUTES, 10),
             notifyAssessments = prefs.getBoolean(KEY_NOTIFY_ASSESSMENTS, false),
             mutedAssessmentIds = prefs.getStringSet(KEY_MUTED_ASSESSMENT_IDS, emptySet()).orEmpty().toSet(),
+            mutedAssignmentIds = prefs.getStringSet(KEY_MUTED_ASSIGNMENT_IDS, emptySet()).orEmpty().toSet(),
             use24Hour = TimeFormatHelper.resolveUse24Hour(context)
         )
     }
@@ -60,6 +62,24 @@ object ReminderScheduler {
         }
         val persisted = HashSet(updated)
         prefs.edit().putStringSet(KEY_MUTED_ASSESSMENT_IDS, persisted).apply()
+        return persisted
+    }
+
+    fun getMutedAssignmentIds(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+        return prefs.getStringSet(KEY_MUTED_ASSIGNMENT_IDS, emptySet()).orEmpty().toSet()
+    }
+
+    fun setAssignmentReminderEnabled(context: Context, assignmentId: String, enabled: Boolean): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+        val updated = prefs.getStringSet(KEY_MUTED_ASSIGNMENT_IDS, emptySet()).orEmpty().toMutableSet()
+        if (enabled) {
+            updated.remove(assignmentId)
+        } else {
+            updated.add(assignmentId)
+        }
+        val persisted = HashSet(updated)
+        prefs.edit().putStringSet(KEY_MUTED_ASSIGNMENT_IDS, persisted).apply()
         return persisted
     }
 
@@ -139,6 +159,9 @@ object ReminderScheduler {
                     trigger.autoCancelAtMillis ?: -1L
                 )
                 putExtra(ClassTrackAlarmReceiver.EXTRA_IS_NEXT_CLASS, trigger.isNextClass)
+                trigger.eventId?.let { evId ->
+                    putExtra(ClassTrackAlarmReceiver.EXTRA_TARGET_EVENT_ID, evId)
+                }
             }
             val pending = PendingIntent.getBroadcast(
                 appContext,

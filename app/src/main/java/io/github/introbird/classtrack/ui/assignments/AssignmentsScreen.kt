@@ -27,7 +27,10 @@ fun AssignmentsScreen(
     isRefreshing: Boolean = false,
     onRefresh: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    isCurrentTab: Boolean = true
+    isCurrentTab: Boolean = true,
+    showTipOfTheDay: Boolean = false,
+    onOpenTips: () -> Unit = {},
+    onDismissTipOfTheDay: () -> Unit = {}
 ) {
     BackHandler(enabled = isCurrentTab && selectedSubjectKey != null) {
         onBackFromSubject()
@@ -41,7 +44,10 @@ fun AssignmentsScreen(
             isRefreshing = isRefreshing,
             onRefresh = onRefresh,
             onOpenSettings = onOpenSettings,
-            isCurrentTab = isCurrentTab
+            isCurrentTab = isCurrentTab,
+            showTipOfTheDay = showTipOfTheDay,
+            onOpenTips = onOpenTips,
+            onDismissTipOfTheDay = onDismissTipOfTheDay
         )
     } else {
         val subjectSummary = subjects.find { it.subjectKey == selectedSubjectKey }

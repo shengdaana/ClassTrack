@@ -44,7 +44,7 @@ ClassTrack requests only the minimum Android permissions needed for core functio
 | `android.permission.RECEIVE_BOOT_COMPLETED` | Re-schedule local reminders cleanly after your phone reboots. | Normal install-time permission |
 
 - **Zero Storage Permissions**: Offline CSV import and attachment picking use Android's zero-permission system Document Picker (`OPEN_DOCUMENT`).
-- **Privacy & Security**: `android:allowBackup="false"`, cleartext HTTP blocked (`usesCleartextTraffic="false"`), and no telemetry or user accounts. See [`SECURITY.md`](./SECURITY.md).
+- **Privacy & Security**: `android:allowBackup="false"`, cleartext HTTP blocked (`usesCleartextTraffic="false"`), no telemetry or user accounts, and optional **Tell me about new versions** (off by default — when enabled, checks `api.github.com` once a day and links to the release page without downloading APKs; F-Droid users should update via F-Droid). See [`SECURITY.md`](./SECURITY.md).
 
 ---
 
@@ -55,6 +55,14 @@ ClassTrack requests only the minimum Android permissions needed for core functio
 - **Size limit & large-file caveat**: Downloads are capped at **50 MB**. Google Drive may return an HTML virus-scan warning page for some large files; ClassTrack treats HTML responses as a download failure and advises using **Open** instead.
 - **Offline & management**: Downloaded files open from local storage when you tap the row or **Open file**, and can be removed individually from the 3-dot menu or cleared in bulk under **Settings → Advanced → Downloaded files**.
 - **Privacy**: Downloads connect only to the `https://` links listed in your feed (plus trusted Google download redirects), and saved files stay on your phone inside app-private storage.
+
+---
+
+## Setup Links, Class Details & Tips
+
+- **One-tap setup links**: ClassTrack handles `classtrack://setup?url=<https-manifest-url>` links (and includes a static helper page in [`docs/open/index.html`](./docs/open/index.html)). The app always asks for confirmation showing the full URL before downloading anything. Example: `classtrack://setup?url=https%3A%2F%2Fexample.org%2Fclass-a%2Fmanifest.csv`.
+- **Add details with AI (offline CSV overlay)**: In **Settings → My timetable → Add details with AI**, copy the built-in prompt to convert a monthly PDF or photo schedule into a CSV using any tool you choose, then import or paste the CSV back. ClassTrack fills only blank topic, faculty, or venue fields on existing classes without touching hand-edited or cancelled cards, and never sends your schedule anywhere.
+- **Tips & What's new**: Tap the lightbulb button in the Day header to browse 8 offline tips, including a direct link to Android App info for phones that restrict background reminders. A compact, dismissible **Tip of the day** card appears on **Assignments** and **Planner** and can be turned off in **Settings → Appearance**.
 
 ---
 

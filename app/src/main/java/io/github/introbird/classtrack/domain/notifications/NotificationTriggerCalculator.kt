@@ -19,6 +19,7 @@ data class NotificationPreferences(
     val leadMinutes: Int,
     val notifyAssessments: Boolean = false,
     val mutedAssessmentIds: Set<String> = emptySet(),
+    val mutedAssignmentIds: Set<String> = emptySet(),
     val use24Hour: Boolean = true
 ) {
     val anyEnabled: Boolean
@@ -36,7 +37,8 @@ data class ScheduledNotificationTrigger(
     val eventDateIso: String? = null,
     val autoCancelAtMillis: Long? = null,
     val isNextClass: Boolean = false,
-    val assignmentId: String? = null
+    val assignmentId: String? = null,
+    val eventId: String? = null
 )
 
 data class NotificationPlan(
@@ -217,6 +219,7 @@ object NotificationTriggerCalculator {
         if (prefs.notifyDeadlines) {
             for (item in assignments) {
                 if (item.isDone) continue
+                if (item.id in prefs.mutedAssignmentIds) continue
                 val deadlineStr = item.deadline?.trim()?.takeIf { it.isNotEmpty() } ?: continue
                 val deadlineDate = parseDate(deadlineStr) ?: continue
 
@@ -282,12 +285,6 @@ object NotificationTriggerCalculator {
                 val examDate = parseDate(event.date) ?: continue
                 val startMillis = parseDateTimeMillis(event.date, event.startTime, zoneId) ?: continue
 
-                val (decodedTitle, _) = FaTopicCodec.decode(event.topic)
-                val titleLabel = decodedTitle.ifBlank {
-                    if (FaTopicCodec.isFaEvent(event)) "Formative Assessment" else "Assessment"
-                }
-                val venueSuffix = event.venue?.trim()?.takeIf { it.isNotEmpty() }?.let { " · $it" }.orEmpty()
-
                 val startDisplay = TimeFormatHelper.formatTime(event.startTime, prefs.use24Hour)
                 val endDisplay = TimeFormatHelper.formatTime(event.endTime, prefs.use24Hour)
 
@@ -306,12 +303,17 @@ object NotificationTriggerCalculator {
                             notificationId = code,
                             channelId = CHANNEL_ASSESSMENTS,
                             triggerAtMillis = eveningBeforeMillis,
-                            title = "Assessment tomorrow · ${event.subject}",
-                            body = "$titleLabel · $startDisplay$venueSuffix",
+                            title = NotificationDefaults.formatAssessmentEveningTitle(event.subject),
+                            body = NotificationDefaults.formatAssessmentEveningBody(
+                                startDisplay = startDisplay,
+                                endDisplay = endDisplay,
+                                venue = event.venue
+                            ),
                             stableKey = key,
                             eventDateIso = event.date.trim(),
                             autoCancelAtMillis = null,
-                            isNextClass = false
+                            isNextClass = false,
+                            eventId = event.id
                         )
                     )
                 }
@@ -326,12 +328,16 @@ object NotificationTriggerCalculator {
                             notificationId = code,
                             channelId = CHANNEL_ASSESSMENTS,
                             triggerAtMillis = oneHourBeforeMillis,
-                            title = "Assessment in 1 hour · ${event.subject}",
-                            body = "$titleLabel · $startDisplay–$endDisplay$venueSuffix",
+                            title = NotificationDefaults.formatAssessmentOneHourTitle(
+                                subject = event.subject,
+                                startDisplay = startDisplay
+                            ),
+                            body = NotificationDefaults.formatAssessmentOneHourBody(event.venue),
                             stableKey = key,
                             eventDateIso = event.date.trim(),
                             autoCancelAtMillis = null,
-                            isNextClass = false
+                            isNextClass = false,
+                            eventId = event.id
                         )
                     )
                 }

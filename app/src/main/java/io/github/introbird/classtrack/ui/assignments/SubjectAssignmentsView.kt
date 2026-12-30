@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.introbird.classtrack.data.model.AssignmentItem
 import io.github.introbird.classtrack.domain.assignments.AssignmentAttachmentHelper
+import io.github.introbird.classtrack.domain.common.ShowPreviousHelper
 import io.github.introbird.classtrack.domain.feed.AssignmentFeedParser
 import io.github.introbird.classtrack.ui.common.EventColorHelper
 import io.github.introbird.classtrack.ui.common.HyperDialog
@@ -59,6 +60,7 @@ import io.github.introbird.classtrack.ui.common.HyperPillChip
 import io.github.introbird.classtrack.ui.common.HyperPullToRefreshBox
 import io.github.introbird.classtrack.ui.common.HyperSectionCard
 import io.github.introbird.classtrack.ui.common.HyperThemeDefaults
+import io.github.introbird.classtrack.ui.common.ShowPreviousToggleRow
 import io.github.introbird.classtrack.ui.schedule.AssignmentDateGroup
 import io.github.introbird.classtrack.ui.schedule.AssignmentFilter
 import io.github.introbird.classtrack.ui.schedule.components.SettingsHeaderButton
@@ -95,6 +97,7 @@ fun SubjectAssignmentsView(
     val subjectDotColor = remember(subjectName, theme) { EventColorHelper.getBaseColorForSubject(subjectName, theme) }
     val today = remember { LocalDate.now() }
     var showClearDoneDialog by remember { mutableStateOf(false) }
+    var showPreviousAssignments by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -265,7 +268,19 @@ fun SubjectAssignmentsView(
                         }
                     }
                 } else {
-                    dateGroups.forEach { group ->
+                    val flatItems = dateGroups.flatMap { it.items }
+                    val partitioned = ShowPreviousHelper.partitionAssignments(flatItems, today)
+                    val currentIds = partitioned.current.mapTo(HashSet()) { it.id }
+                    val currentGroups = dateGroups.mapNotNull { g ->
+                        val keep = g.items.filter { it.id in currentIds }
+                        if (keep.isEmpty()) null else g.copy(items = keep)
+                    }
+                    val previousGroups = dateGroups.mapNotNull { g ->
+                        val keep = g.items.filter { it.id !in currentIds }
+                        if (keep.isEmpty()) null else g.copy(items = keep)
+                    }
+
+                    currentGroups.forEach { group ->
                         item(key = "header_${group.date}") {
                             Text(
                                 text = formatAssignmentDateHeader(group.date),
@@ -295,6 +310,51 @@ fun SubjectAssignmentsView(
                                 onToggleDone = { onToggleDone(item) },
                                 onClick = { onAssignmentClick(item) }
                             )
+                        }
+                    }
+
+                    if (partitioned.previous.isNotEmpty()) {
+                        item(key = "assignments_show_previous_toggle") {
+                            ShowPreviousToggleRow(
+                                count = partitioned.previous.size,
+                                expanded = showPreviousAssignments,
+                                onToggle = { showPreviousAssignments = !showPreviousAssignments },
+                                testTag = "toggle_previous_assignments"
+                            )
+                        }
+                        if (showPreviousAssignments) {
+                            previousGroups.forEach { group ->
+                                item(key = "prev_header_${group.date}") {
+                                    Text(
+                                        text = formatAssignmentDateHeader(group.date),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = textSecondary,
+                                        modifier = Modifier
+                                            .padding(start = 6.dp, top = 6.dp, bottom = 2.dp)
+                                            .testTag("prev_date_header_${group.date}")
+                                    )
+                                }
+                                items(group.items, key = { "prev_${it.id}" }) { item ->
+                                    val postedBy = if (AssignmentFeedParser.isFeedAssignment(item)) {
+                                        assignmentPostedByMap[item.id] ?: "Faculty"
+                                    } else {
+                                        null
+                                    }
+                                    SubjectAssignmentCard(
+                                        item = item,
+                                        postedBy = postedBy,
+                                        today = today,
+                                        theme = theme,
+                                        controlBg = controlBg,
+                                        surfaceVariant = surfaceVariant,
+                                        textPrimary = textPrimary,
+                                        textSecondary = textSecondary,
+                                        onToggleDone = { onToggleDone(item) },
+                                        onClick = { onAssignmentClick(item) }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

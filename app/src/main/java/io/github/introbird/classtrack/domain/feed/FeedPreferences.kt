@@ -184,6 +184,23 @@ class FeedPreferences(private val prefs: SharedPreferences) {
         prefs.edit().putLong(FeedConfig.KEY_LAST_CHECK_TIME, timestampMillis).apply()
     }
 
+    fun getLastSuccessfulCheckTime(): Long {
+        val stored = prefs.getLong(FeedConfig.KEY_LAST_SUCCESSFUL_CHECK_TIME, 0L)
+        return if (stored > 0L) stored else getLastCheckTime()
+    }
+
+    fun setLastSuccessfulCheckTime(timestampMillis: Long) {
+        prefs.edit().putLong(FeedConfig.KEY_LAST_SUCCESSFUL_CHECK_TIME, timestampMillis).apply()
+    }
+
+    fun getLastFailedCheckTime(): Long {
+        return prefs.getLong(FeedConfig.KEY_LAST_FAILED_CHECK_TIME, 0L)
+    }
+
+    fun setLastFailedCheckTime(timestampMillis: Long) {
+        prefs.edit().putLong(FeedConfig.KEY_LAST_FAILED_CHECK_TIME, timestampMillis).apply()
+    }
+
     fun getLastUpdatedTime(): Long {
         return prefs.getLong(FeedConfig.KEY_LAST_UPDATED_TIME, 0L)
     }
@@ -213,12 +230,23 @@ class FeedPreferences(private val prefs: SharedPreferences) {
     }
 
     fun markAnnouncementRead(announcementId: String) {
-        val cleanId = announcementId.trim()
-        if (cleanId.isEmpty()) return
+        markAnnouncementsRead(listOf(announcementId))
+    }
+
+    fun markAnnouncementsRead(announcementIds: Collection<String>): Set<String> {
+        if (announcementIds.isEmpty()) return getReadAnnouncementIds()
         val updated = HashSet(getReadAnnouncementIds())
-        if (updated.add(cleanId)) {
+        var changed = false
+        for (rawId in announcementIds) {
+            val cleanId = rawId.trim()
+            if (cleanId.isNotEmpty() && updated.add(cleanId)) {
+                changed = true
+            }
+        }
+        if (changed) {
             prefs.edit().putStringSet(FeedConfig.KEY_READ_ANNOUNCEMENT_IDS, updated).apply()
         }
+        return updated
     }
 
     fun getKnownAnnouncementIds(): Set<String> {
@@ -237,6 +265,25 @@ class FeedPreferences(private val prefs: SharedPreferences) {
         }
         if (changed) {
             prefs.edit().putStringSet(FeedConfig.KEY_KNOWN_ANNOUNCEMENT_IDS, updated).apply()
+        }
+    }
+
+    fun getNotifiedAnnouncementIds(): Set<String> {
+        return prefs.getStringSet(FeedConfig.KEY_NOTIFIED_ANNOUNCEMENT_IDS, emptySet()).orEmpty().toSet()
+    }
+
+    fun recordNotifiedAnnouncementIds(ids: Collection<String>) {
+        if (ids.isEmpty()) return
+        val updated = HashSet(getNotifiedAnnouncementIds())
+        var changed = false
+        for (id in ids) {
+            val clean = id.trim()
+            if (clean.isNotEmpty() && updated.add(clean)) {
+                changed = true
+            }
+        }
+        if (changed) {
+            prefs.edit().putStringSet(FeedConfig.KEY_NOTIFIED_ANNOUNCEMENT_IDS, updated).apply()
         }
     }
 

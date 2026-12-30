@@ -87,14 +87,16 @@ sealed class FeedCheckOutcome {
     data class NeedsConfirmation(
         val proposal: FeedUpdateProposal,
         val newUnreadAnnouncements: Int = 0,
-        val assignmentChanges: Int = 0
+        val assignmentChanges: Int = 0,
+        val newAnnouncementItems: List<FeedAnnouncement> = emptyList()
     ) : FeedCheckOutcome()
     data class AppliedSilently(
         val totalChanges: Int,
         val summaryText: String,
         val newUnreadAnnouncements: Int = 0,
         val assignmentChanges: Int = 0,
-        val timetableChanges: Int = 0
+        val timetableChanges: Int = 0,
+        val newAnnouncementItems: List<FeedAnnouncement> = emptyList()
     ) : FeedCheckOutcome()
 }
 
@@ -145,6 +147,7 @@ data class OfflineCsvImportSummary(
 
 private data class AdditiveFeedSyncResult(
     val newUnreadAnnouncements: Int = 0,
+    val newAnnouncementItems: List<FeedAnnouncement> = emptyList(),
     val announcementFilesUpdated: Int = 0,
     val assignmentChanges: Int = 0,
     val errorMessage: String? = null,
@@ -947,16 +950,17 @@ class FeedSyncOrchestrator(
             is FeedDownloadResult.Success -> manifestDownload.content
             is FeedDownloadResult.Failure -> {
                 val meta = manifestDownload.metadata
-                val summary = if (manifestDownload.isNetworkError) {
-                    "Couldn't reach the server"
-                } else {
-                    manifestDownload.reason
-                }
+                val failedAt = System.currentTimeMillis()
+                val plainReason = FeedFailureReasonFormatter.toPlainReason(
+                    rawReason = manifestDownload.reason,
+                    httpStatus = meta.httpStatus
+                )
+                feedPrefs.setLastFailedCheckTime(failedAt)
                 feedPrefs.saveLastCheckReport(
                     FeedCheckReport(
-                        checkedAtMillis = totalStart,
+                        checkedAtMillis = failedAt,
                         triggerLabel = triggerLabel,
-                        summaryLine = summary,
+                        summaryLine = plainReason,
                         entries = listOf(
                             FeedDiagnosticEntry(
                                 feedLabel = "Manifest",
@@ -965,18 +969,18 @@ class FeedSyncOrchestrator(
                                 httpStatus = meta.httpStatus,
                                 redirectCount = meta.redirectCount,
                                 bytesDownloaded = meta.bytesDownloaded,
-                                outcome = if (manifestDownload.isNetworkError) "Offline / unreachable" else "Failed: ${manifestDownload.reason}"
+                                outcome = plainReason
                             )
                         ),
                         timingsMs = StageTimingsMs(
                             fetchMs = fetchMs,
-                            totalMs = System.currentTimeMillis() - totalStart
+                            totalMs = failedAt - totalStart
                         )
                     )
                 )
                 return@withContext if (isInteractive) {
                     FeedCheckOutcome.Error(
-                        message = manifestDownload.reason,
+                        message = plainReason,
                         isOffline = manifestDownload.isNetworkError
                     )
                 } else {
@@ -1572,7 +1576,8 @@ class FeedSyncOrchestrator(
 
         val knownIds = feedPrefs.getKnownAnnouncementIds()
         val readIds = feedPrefs.getReadAnnouncementIds()
-        val newUnreadAnnouncements = activeAnnouncements.count { it.id !in knownIds && it.id !in readIds }
+        val newAnnouncementItems = activeAnnouncements.filter { it.id !in knownIds && it.id !in readIds }
+        val newUnreadAnnouncements = newAnnouncementItems.size
         feedPrefs.recordKnownAnnouncementIds(activeAnnouncements.map { it.id })
 
         val forceRefilterAssignments = removedFeedKeys.any {
@@ -1708,6 +1713,7 @@ class FeedSyncOrchestrator(
 
         val additiveResult = AdditiveFeedSyncResult(
             newUnreadAnnouncements = newUnreadAnnouncements,
+            newAnnouncementItems = newAnnouncementItems,
             announcementFilesUpdated = announcementFilesUpdated,
             assignmentChanges = assignmentChanges,
             errorMessage = additiveError,
@@ -1725,12 +1731,14 @@ class FeedSyncOrchestrator(
 
             val additiveChanges = additiveResult.newUnreadAnnouncements + additiveResult.assignmentChanges
             if (additiveChanges > 0 || additiveResult.announcementFilesUpdated > 0) {
-                feedPrefs.setLastUpdatedTime(now)
+                val completedAt = System.currentTimeMillis()
+                feedPrefs.setLastSuccessfulCheckTime(completedAt)
+                feedPrefs.setLastUpdatedTime(completedAt)
                 val summaryText = additiveResult.buildSummaryText().ifBlank { "Feeds updated" }
                 val reportSummary = appendWarningCount("Updated · $summaryText", manifestWarnings.size)
                 feedPrefs.saveLastCheckReport(
                     FeedCheckReport(
-                        checkedAtMillis = now,
+                        checkedAtMillis = completedAt,
                         triggerLabel = triggerLabel,
                         summaryLine = reportSummary,
                         manifestWarnings = manifestWarnings,
@@ -1740,7 +1748,7 @@ class FeedSyncOrchestrator(
                             parseMs = parseMs,
                             mergeMs = mergeMs,
                             dbWriteMs = dbWriteMs,
-                            totalMs = System.currentTimeMillis() - totalStart
+                            totalMs = completedAt - totalStart
                         )
                     )
                 )
@@ -1749,18 +1757,17 @@ class FeedSyncOrchestrator(
                     summaryText = summaryText,
                     newUnreadAnnouncements = additiveResult.newUnreadAnnouncements,
                     assignmentChanges = additiveResult.assignmentChanges,
-                    timetableChanges = 0
+                    timetableChanges = 0,
+                    newAnnouncementItems = additiveResult.newAnnouncementItems
                 )
             }
             if (additiveResult.errorMessage != null) {
-                val reportSummary = if (additiveResult.isOfflineError) {
-                    "Couldn't reach the server"
-                } else {
-                    additiveResult.errorMessage
-                }
+                val failedAt = System.currentTimeMillis()
+                val reportSummary = FeedFailureReasonFormatter.toPlainReason(additiveResult.errorMessage)
+                feedPrefs.setLastFailedCheckTime(failedAt)
                 feedPrefs.saveLastCheckReport(
                     FeedCheckReport(
-                        checkedAtMillis = now,
+                        checkedAtMillis = failedAt,
                         triggerLabel = triggerLabel,
                         summaryLine = appendWarningCount(reportSummary, manifestWarnings.size),
                         manifestWarnings = manifestWarnings,
@@ -1770,12 +1777,12 @@ class FeedSyncOrchestrator(
                             parseMs = parseMs,
                             mergeMs = mergeMs,
                             dbWriteMs = dbWriteMs,
-                            totalMs = System.currentTimeMillis() - totalStart
+                            totalMs = failedAt - totalStart
                         )
                     )
                 )
                 return@withContext FeedCheckOutcome.Error(
-                    message = additiveResult.errorMessage,
+                    message = reportSummary,
                     isOffline = additiveResult.isOfflineError
                 )
             }
@@ -1789,9 +1796,11 @@ class FeedSyncOrchestrator(
             } else {
                 "Manifest checked · Up to date"
             }
+            val completedAt = System.currentTimeMillis()
+            feedPrefs.setLastSuccessfulCheckTime(completedAt)
             feedPrefs.saveLastCheckReport(
                 FeedCheckReport(
-                    checkedAtMillis = now,
+                    checkedAtMillis = completedAt,
                     triggerLabel = triggerLabel,
                     summaryLine = upToDateSummary,
                     manifestWarnings = manifestWarnings,
@@ -1801,7 +1810,7 @@ class FeedSyncOrchestrator(
                         parseMs = parseMs,
                         mergeMs = mergeMs,
                         dbWriteMs = dbWriteMs,
-                        totalMs = System.currentTimeMillis() - totalStart
+                        totalMs = completedAt - totalStart
                     )
                 )
             )
@@ -1812,12 +1821,14 @@ class FeedSyncOrchestrator(
             !feedPrefs.isAutoUpdateEnabled() ||
             proposal.requiresSafetyConfirmation
         if (mustConfirm) {
+            val completedAt = System.currentTimeMillis()
+            feedPrefs.setLastSuccessfulCheckTime(completedAt)
             if (additiveResult.assignmentChanges > 0 || additiveResult.announcementFilesUpdated > 0) {
-                feedPrefs.setLastUpdatedTime(now)
+                feedPrefs.setLastUpdatedTime(completedAt)
             }
             feedPrefs.saveLastCheckReport(
                 FeedCheckReport(
-                    checkedAtMillis = now,
+                    checkedAtMillis = completedAt,
                     triggerLabel = triggerLabel,
                     summaryLine = appendWarningCount("Timetable update ready · ${proposal.summaryText}", manifestWarnings.size),
                     manifestWarnings = manifestWarnings,
@@ -1827,14 +1838,15 @@ class FeedSyncOrchestrator(
                         parseMs = parseMs,
                         mergeMs = mergeMs,
                         dbWriteMs = dbWriteMs,
-                        totalMs = System.currentTimeMillis() - totalStart
+                        totalMs = completedAt - totalStart
                     )
                 )
             )
             return@withContext FeedCheckOutcome.NeedsConfirmation(
                 proposal = proposal,
                 newUnreadAnnouncements = additiveResult.newUnreadAnnouncements,
-                assignmentChanges = additiveResult.assignmentChanges
+                assignmentChanges = additiveResult.assignmentChanges,
+                newAnnouncementItems = additiveResult.newAnnouncementItems
             )
         }
 
@@ -1847,9 +1859,11 @@ class FeedSyncOrchestrator(
             additiveResult.buildSummaryText().takeIf { it.isNotBlank() }
         ).joinToString(" · ")
         val finalSummary = summary.ifBlank { proposal.summaryText }
+        val completedAt = System.currentTimeMillis()
+        feedPrefs.setLastSuccessfulCheckTime(completedAt)
         feedPrefs.saveLastCheckReport(
             FeedCheckReport(
-                checkedAtMillis = now,
+                checkedAtMillis = completedAt,
                 triggerLabel = triggerLabel,
                 summaryLine = appendWarningCount("Updated · $finalSummary", manifestWarnings.size),
                 manifestWarnings = manifestWarnings,
@@ -1859,7 +1873,7 @@ class FeedSyncOrchestrator(
                     parseMs = parseMs,
                     mergeMs = mergeMs,
                     dbWriteMs = dbWriteMs,
-                    totalMs = System.currentTimeMillis() - totalStart
+                    totalMs = completedAt - totalStart
                 )
             )
         )
@@ -1868,7 +1882,8 @@ class FeedSyncOrchestrator(
             summaryText = finalSummary,
             newUnreadAnnouncements = additiveResult.newUnreadAnnouncements,
             assignmentChanges = additiveResult.assignmentChanges,
-            timetableChanges = totalChanges
+            timetableChanges = totalChanges,
+            newAnnouncementItems = additiveResult.newAnnouncementItems
         )
     }
 

@@ -38,6 +38,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -51,11 +53,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.introbird.classtrack.R
 import io.github.introbird.classtrack.data.model.AssignmentItem
 import io.github.introbird.classtrack.data.model.TimetableEvent
 import io.github.introbird.classtrack.domain.assignments.AssignmentAttachmentHelper
@@ -321,13 +325,23 @@ fun ClassDetailSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                HyperTextField(
+                OutlinedTextField(
                     value = newAssignmentText,
                     onValueChange = { newAssignmentText = it },
-                    placeholder = "Add assignment",
-                    containerColor = controlBg,
-                    textColor = textPrimary,
-                    secondaryTextColor = textSecondary,
+                    label = { Text(stringResource(R.string.class_detail_add_assignment_label)) },
+                    placeholder = { Text(stringResource(R.string.add_assignment_text_placeholder)) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MaterialTheme.colorScheme.primary,
+                        unfocusedBorderColor = textSecondary.copy(alpha = 0.35f),
+                        focusedTextColor = textPrimary,
+                        unfocusedTextColor = textPrimary,
+                        focusedLabelColor = MaterialTheme.colorScheme.primary,
+                        unfocusedLabelColor = textSecondary,
+                        focusedContainerColor = controlBg,
+                        unfocusedContainerColor = controlBg
+                    ),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(
                         onDone = {
@@ -351,18 +365,20 @@ fun ClassDetailSheet(
                         }
                     },
                     enabled = newAssignmentText.isNotBlank(),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                        disabledContainerColor = textSecondary.copy(alpha = 0.22f),
+                        disabledContentColor = textSecondary.copy(alpha = 0.7f)
                     ),
                     modifier = Modifier
                         .defaultMinSize(minHeight = 52.dp)
                         .testTag("button_add_assignment")
                 ) {
                     Text(
-                        text = "Add",
+                        text = stringResource(R.string.add_assignment_submit),
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -381,7 +397,7 @@ fun ClassDetailSheet(
                     contentAlignment = Alignment.CenterStart
                 ) {
                     Text(
-                        text = "No assignments for this class yet.",
+                        text = stringResource(R.string.class_detail_add_assignment_empty),
                         fontSize = 13.sp,
                         color = textSecondary
                     )

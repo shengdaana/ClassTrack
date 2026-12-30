@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -46,7 +47,9 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Palette
@@ -79,9 +82,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.introbird.classtrack.R
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -161,6 +166,7 @@ fun SettingsScreen(
             "assessments" -> viewModel.setNotifyAssessments(enabled)
             "announcements" -> viewModel.setNotifyAnnouncements(enabled)
             "schedule_changes" -> viewModel.setNotifyScheduleChanges(enabled)
+            "recommended" -> if (enabled) viewModel.applyRecommendedAlertDefaults()
             "test" -> if (enabled) {
                 val posted = ReminderScheduler.sendSampleNextClassNotification(context)
                 viewModel.showNotice(
@@ -175,10 +181,11 @@ fun SettingsScreen(
     ) { granted ->
         val pending = pendingNotificationToggle
         pendingNotificationToggle = null
+        viewModel.recordAlertsPermissionResult(granted)
         if (granted && pending != null) {
             applyToggle(pending, true)
         } else {
-            if (pending != null && pending != "test") {
+            if (pending != null && pending != "test" && pending != "recommended") {
                 applyToggle(pending, false)
             }
             viewModel.showNotice("Notification permission denied. Enable notifications in Android Settings to get alerts.")
@@ -214,6 +221,43 @@ fun SettingsScreen(
     }
 
     val expandedSections = uiState.expandedSettingsSections
+    val listState = rememberLazyListState()
+    val scrollTarget = uiState.settingsScrollTarget
+    LaunchedEffect(scrollTarget) {
+        if (scrollTarget != null) {
+            val targetKey = when (scrollTarget) {
+                "updates" -> "section_timetable_updates"
+                else -> "section_$scrollTarget"
+            }
+            val targetIndex = listState.layoutInfo.totalItemsCount.takeIf { it > 0 }?.let {
+                // Find dynamically after layout or via known key mapping
+                val keysOrder = listOf(
+                    "section_appearance",
+                    "section_notifications",
+                    "section_my_timetable",
+                    "section_timetable_updates",
+                    "section_advanced",
+                    "section_about"
+                )
+                keysOrder.indexOf(targetKey).takeIf { idx -> idx >= 0 }
+            } ?: listOf(
+                "section_appearance",
+                "section_notifications",
+                "section_my_timetable",
+                "section_timetable_updates",
+                "section_advanced",
+                "section_about"
+            ).indexOf(targetKey)
+            if (targetIndex >= 0) {
+                if (uiState.enableEventEffects) {
+                    listState.animateScrollToItem(targetIndex)
+                } else {
+                    listState.scrollToItem(targetIndex)
+                }
+            }
+            viewModel.clearSettingsScrollTarget()
+        }
+    }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
@@ -263,14 +307,404 @@ fun SettingsScreen(
         }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("settings_list"),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. My timetable
+            // 1. Appearance (with 4 inline tappable theme previews)
+            item(key = "section_appearance") {
+                HyperSectionCard(
+                    sectionTitle = "Appearance",
+                    collapsible = true,
+                    expanded = expandedSections.contains("appearance"),
+                    onToggleExpanded = { viewModel.toggleSettingsSection("appearance") },
+                    headerSummary = "${theme.id.displayName} · ${uiState.agendaStyle.label} · ${uiState.timeDisplayFormat.label}",
+                    headerIcon = Icons.Default.Palette,
+                    headerIconTint = theme.seminarAccent,
+                    headerTestTag = "header_section_appearance"
+                ) {
+                    InlineThemePreviewGrid(
+                        activeThemeId = theme.id,
+                        onSelectTheme = { picked ->
+                            if (picked.isDark) {
+                                viewModel.setDarkTheme(picked)
+                                viewModel.setAppearanceMode(io.github.introbird.classtrack.ui.theme.AppearanceMode.DARK)
+                            } else {
+                                viewModel.setLightTheme(picked)
+                                viewModel.setAppearanceMode(io.github.introbird.classtrack.ui.theme.AppearanceMode.LIGHT)
+                            }
+                        }
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.Palette,
+                        iconTint = theme.seminarAccent,
+                        title = "Theme",
+                        subtitle = "${theme.id.displayName} · ${uiState.appearanceMode.label} · ${stringResource(R.string.settings_theme_more_options)}",
+                        showChevron = true,
+                        onClick = { viewModel.openThemesScreen() },
+                        modifier = Modifier.testTag("row_settings_themes")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.AccessTime,
+                        iconTint = theme.lectureAccent,
+                        title = "Time format",
+                        subtitle = uiState.timeDisplayFormat.label,
+                        showChevron = true,
+                        onClick = { showTimeFormatDialog = true },
+                        modifier = Modifier.testTag("row_time_format")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    AgendaStyleSettingRow(
+                        selectedStyle = uiState.agendaStyle,
+                        onSelectStyle = { viewModel.setAgendaStyle(it) }
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.Image,
+                        iconTint = theme.holidayAccent,
+                        title = "Subject banners",
+                        subtitle = "Tint class cards with soft subject color banners",
+                        checked = uiState.showSubjectBanners,
+                        onCheckedChange = { viewModel.setShowSubjectBanners(it) },
+                        modifier = Modifier.testTag("switch_show_subject_banners")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.AutoAwesome,
+                        iconTint = theme.personalAccent,
+                        title = "Event effects",
+                        subtitle = "Play gentle festive shimmer on campus event days",
+                        checked = uiState.enableEventEffects,
+                        onCheckedChange = { viewModel.setEnableEventEffects(it) },
+                        modifier = Modifier.testTag("switch_enable_event_effects")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.Lightbulb,
+                        iconTint = theme.holidayAccent,
+                        title = stringResource(R.string.tip_of_day_toggle_title),
+                        subtitle = stringResource(R.string.tip_of_day_toggle_subtitle),
+                        checked = uiState.showTipOfTheDay,
+                        onCheckedChange = { viewModel.setShowTipOfTheDay(it) },
+                        modifier = Modifier.testTag("switch_show_tip_of_the_day")
+                    )
+                }
+            }
+
+            // 2. Notifications
+            item(key = "section_notifications") {
+                val activeAlertCount = listOf(
+                    uiState.notifyClasses,
+                    uiState.notifyPersonal,
+                    uiState.notifyDeadlines,
+                    uiState.notifyAssessments,
+                    uiState.notifyAnnouncements,
+                    uiState.notifyScheduleChanges
+                ).count { it }
+                val notifSummary = if (activeAlertCount == 0) {
+                    stringResource(R.string.notifications_summary_all_off)
+                } else {
+                    stringResource(R.string.notifications_summary_count, activeAlertCount, 6)
+                }
+
+                HyperSectionCard(
+                    sectionTitle = "Notifications",
+                    collapsible = true,
+                    expanded = expandedSections.contains("notifications"),
+                    onToggleExpanded = { viewModel.toggleSettingsSection("notifications") },
+                    headerSummary = notifSummary,
+                    headerIcon = Icons.Default.NotificationsActive,
+                    headerIconTint = theme.examAccent,
+                    headerTestTag = "header_section_notifications"
+                ) {
+                    if (uiState.showRecommendedAlertsCard) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(theme.lectureAccent.copy(alpha = if (theme.isDark) 0.18f else 0.10f))
+                                .padding(12.dp)
+                                .testTag("card_recommended_alerts"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.alerts_recommended_card_title),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.alerts_recommended_card_body),
+                                fontSize = 12.sp,
+                                color = textSecondary,
+                                lineHeight = 16.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = { viewModel.dismissRecommendedAlertsCard() },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_dismiss_recommended_alerts")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.alerts_onboarding_not_now),
+                                        fontSize = 12.5.sp,
+                                        color = textSecondary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { handleNotificationSwitch("recommended", true) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_turn_on_recommended_alerts")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.alerts_recommended_card_action),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.lectureAccent
+                                    )
+                                }
+                            }
+                        }
+                    } else if (uiState.showQuietTurnOnAlertsCard) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(theme.surfaceVariantBg)
+                                .padding(12.dp)
+                                .testTag("card_quiet_turn_on_alerts"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.alerts_quiet_turn_on_title),
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = textPrimary
+                            )
+                            Text(
+                                text = stringResource(R.string.alerts_quiet_turn_on_body),
+                                fontSize = 12.sp,
+                                color = textSecondary,
+                                lineHeight = 16.sp
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(
+                                    onClick = { viewModel.dismissQuietTurnOnAlertsCard() },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_dismiss_quiet_alerts")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.alerts_onboarding_not_now),
+                                        fontSize = 12.5.sp,
+                                        color = textSecondary
+                                    )
+                                }
+                                TextButton(
+                                    onClick = { handleNotificationSwitch("recommended", true) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_turn_on_quiet_alerts")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.alerts_recommended_card_action),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.lectureAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    HyperSettingRow(
+                        icon = Icons.Default.NotificationsActive,
+                        iconTint = theme.practicalAccent,
+                        title = "Next class alerts",
+                        subtitle = "${uiState.notifyLeadMinutes} min before class",
+                        checked = uiState.notifyClasses,
+                        onCheckedChange = { handleNotificationSwitch("classes", it) },
+                        modifier = Modifier.testTag("switch_notify_classes")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.Notifications,
+                        iconTint = theme.personalAccent,
+                        title = "Personal reminders",
+                        subtitle = "Before your saved reminders",
+                        checked = uiState.notifyPersonal,
+                        onCheckedChange = { handleNotificationSwitch("personal", it) },
+                        modifier = Modifier.testTag("switch_notify_personal")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.AutoMirrored.Filled.Assignment,
+                        iconTint = theme.seminarAccent,
+                        title = "Assignment deadlines",
+                        subtitle = "Evening before and due morning",
+                        checked = uiState.notifyDeadlines,
+                        onCheckedChange = { handleNotificationSwitch("deadlines", it) },
+                        modifier = Modifier.testTag("switch_notify_deadlines")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.School,
+                        iconTint = theme.examAccent,
+                        title = "Assessment reminders",
+                        subtitle = "Evening before and 1 hour before",
+                        checked = uiState.notifyAssessments,
+                        onCheckedChange = { handleNotificationSwitch("assessments", it) },
+                        modifier = Modifier.testTag("switch_notify_assessments")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.Notifications,
+                        iconTint = theme.lectureAccent,
+                        title = "Announcements",
+                        subtitle = "When new class notices arrive",
+                        checked = uiState.notifyAnnouncements,
+                        onCheckedChange = { handleNotificationSwitch("announcements", it) },
+                        modifier = Modifier.testTag("switch_notify_announcements")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.CalendarMonth,
+                        iconTint = theme.practicalAccent,
+                        title = "Schedule changes",
+                        subtitle = "When upcoming classes move or cancel",
+                        checked = uiState.notifyScheduleChanges,
+                        onCheckedChange = { handleNotificationSwitch("schedule_changes", it) },
+                        modifier = Modifier.testTag("switch_notify_schedule_changes")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Default.Alarm,
+                                contentDescription = null,
+                                tint = theme.lectureAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Lead time before classes",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = textPrimary
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HyperPillChips(
+                            items = leadOptions,
+                            selectedItem = uiState.notifyLeadMinutes,
+                            labelFor = { "$it min" },
+                            onSelect = { viewModel.setNotifyLeadMinutes(it) },
+                            scrollable = false,
+                            tagFor = { "chip_lead_min_$it" }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = "Battery saving may delay alerts by a few minutes.",
+                            fontSize = 11.5.sp,
+                            color = textSecondary,
+                            lineHeight = 16.sp
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.NotificationsActive,
+                        iconTint = theme.lectureAccent,
+                        title = "Send test notification",
+                        subtitle = "Post one sample Next class alert now",
+                        showChevron = true,
+                        onClick = { handleNotificationSwitch("test", true) },
+                        modifier = Modifier.testTag("row_send_test_notification")
+                    )
+                }
+            }
+
+            // 3. My timetable (includes Manifest URL & Set up your class / link tester)
             item(key = "section_my_timetable") {
+                val manifestDisplay = FeedConfig.displayManifestUrl(uiState.manifestUrl)
                 val isCustomCsv = TimetableRegistry.isCustomCsv(uiState.selectedProgramId)
                 val isUnset = selectedProgram == EmptyTimetableProgram
                 val programLabel = when {
@@ -327,6 +761,58 @@ fun SettingsScreen(
                     )
 
                     HyperSettingRow(
+                        icon = Icons.Default.Link,
+                        iconTint = theme.lectureAccent,
+                        title = "Manifest URL",
+                        subtitle = manifestDisplay,
+                        showChevron = true,
+                        onClick = {
+                            manifestUrlDraft = if (FeedConfig.isManifestConfigured(uiState.manifestUrl)) {
+                                uiState.manifestUrl
+                            } else {
+                                ""
+                            }
+                            showManifestUrlDialog = true
+                        },
+                        modifier = Modifier.testTag("row_manifest_url")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.HelpOutline,
+                        iconTint = theme.practicalAccent,
+                        title = "Set up your class & link tester",
+                        subtitle = "Sheet guide, CSV examples, and live link check",
+                        showChevron = true,
+                        onClick = { viewModel.openSetupGuide() },
+                        modifier = Modifier.testTag("row_setup_guide_and_tester")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.AutoAwesome,
+                        iconTint = theme.seminarAccent,
+                        title = stringResource(R.string.ai_details_row_title),
+                        subtitle = stringResource(R.string.ai_details_row_subtitle),
+                        showChevron = true,
+                        onClick = { viewModel.openAddDetailsWithAi() },
+                        modifier = Modifier.testTag("row_add_details_with_ai")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
                         icon = Icons.Default.Visibility,
                         iconTint = theme.lectureAccent,
                         title = "Show cancelled classes",
@@ -342,9 +828,8 @@ fun SettingsScreen(
                 }
             }
 
-            // 2. Updates (expanded by default)
+            // 4. Updates
             item(key = "section_timetable_updates") {
-                val manifestDisplay = FeedConfig.displayManifestUrl(uiState.manifestUrl)
                 val lastCheckText = remember(uiState.lastFeedCheckTimeMillis, use24Hour) {
                     if (uiState.lastFeedCheckTimeMillis <= 0L) {
                         "Never checked"
@@ -426,28 +911,6 @@ fun SettingsScreen(
                     headerTestTag = "header_section_updates"
                 ) {
                     HyperSettingRow(
-                        icon = Icons.Default.Link,
-                        iconTint = theme.lectureAccent,
-                        title = "Manifest URL",
-                        subtitle = manifestDisplay,
-                        showChevron = true,
-                        onClick = {
-                            manifestUrlDraft = if (FeedConfig.isManifestConfigured(uiState.manifestUrl)) {
-                                uiState.manifestUrl
-                            } else {
-                                ""
-                            }
-                            showManifestUrlDialog = true
-                        },
-                        modifier = Modifier.testTag("row_manifest_url")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
                         icon = Icons.Default.Sync,
                         iconTint = theme.practicalAccent,
                         title = if (uiState.isCheckingFeeds) "Checking for updates..." else "Check for updates",
@@ -475,21 +938,6 @@ fun SettingsScreen(
                         showChevron = true,
                         onClick = { showLastCheckReportDialog = true },
                         modifier = Modifier.testTag("row_last_check_report")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.HelpOutline,
-                        iconTint = theme.practicalAccent,
-                        title = "Set up your class & link tester",
-                        subtitle = "Sheet guide, CSV examples, and live link check",
-                        showChevron = true,
-                        onClick = { viewModel.openSetupGuide() },
-                        modifier = Modifier.testTag("row_setup_guide_and_tester")
                     )
 
                     HorizontalDivider(
@@ -552,6 +1000,89 @@ fun SettingsScreen(
                         )
                     }
 
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
+                        icon = Icons.Default.NewReleases,
+                        iconTint = theme.lectureAccent,
+                        title = stringResource(R.string.updates_app_version_title),
+                        subtitle = stringResource(R.string.updates_app_version_disclosure),
+                        checked = uiState.tellMeAboutNewVersions,
+                        onCheckedChange = { enabled ->
+                            viewModel.setTellMeAboutNewVersions(enabled)
+                        },
+                        modifier = Modifier.testTag("switch_tell_me_about_new_versions")
+                    )
+
+                    if (uiState.tellMeAboutNewVersions) {
+                        val latestVer = uiState.latestAvailableVersion
+                        val statusText = when {
+                            uiState.isCheckingAppRelease ->
+                                stringResource(R.string.updates_app_version_checking)
+                            !latestVer.isNullOrBlank() ->
+                                stringResource(R.string.updates_app_version_available, latestVer)
+                            !uiState.appReleaseCheckError.isNullOrBlank() ->
+                                stringResource(R.string.updates_app_version_error)
+                            else ->
+                                stringResource(R.string.updates_app_version_up_to_date, BuildConfig.VERSION_NAME)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 52.dp, end = 16.dp, bottom = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = statusText,
+                                fontSize = 12.sp,
+                                color = if (!latestVer.isNullOrBlank()) theme.lectureAccent else textSecondary,
+                                fontWeight = if (!latestVer.isNullOrBlank()) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f)
+                            )
+                            if (!latestVer.isNullOrBlank()) {
+                                TextButton(
+                                    onClick = {
+                                        val url = uiState.latestReleaseUrl
+                                            ?: io.github.introbird.classtrack.domain.update.GitHubReleaseChecker.RELEASES_FALLBACK_URL
+                                        ExternalLinkOpener.openWebLink(
+                                            context = context,
+                                            rawUrl = url,
+                                            onNotice = { msg -> viewModel.showNotice(msg) }
+                                        )
+                                    },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_settings_open_release_page")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.updates_app_version_open_release),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.lectureAccent
+                                    )
+                                }
+                            } else {
+                                TextButton(
+                                    onClick = { viewModel.checkLatestAppRelease(force = true) },
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_settings_check_app_version")
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.updates_app_version_check_now),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.lectureAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     if (!isIgnoringBattery) {
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 16.dp),
@@ -607,257 +1138,7 @@ fun SettingsScreen(
                 }
             }
 
-            // 3. Appearance
-            item(key = "section_appearance") {
-                HyperSectionCard(
-                    sectionTitle = "Appearance",
-                    collapsible = true,
-                    expanded = expandedSections.contains("appearance"),
-                    onToggleExpanded = { viewModel.toggleSettingsSection("appearance") },
-                    headerSummary = "${theme.id.displayName} · ${uiState.agendaStyle.label} · ${uiState.timeDisplayFormat.label}",
-                    headerIcon = Icons.Default.Palette,
-                    headerIconTint = theme.seminarAccent,
-                    headerTestTag = "header_section_appearance"
-                ) {
-                    HyperSettingRow(
-                        icon = Icons.Default.Palette,
-                        iconTint = theme.seminarAccent,
-                        title = "Theme",
-                        subtitle = "${theme.id.displayName} · ${uiState.appearanceMode.label}",
-                        showChevron = true,
-                        onClick = { viewModel.openThemesScreen() },
-                        modifier = Modifier.testTag("row_settings_themes")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.AccessTime,
-                        iconTint = theme.lectureAccent,
-                        title = "Time format",
-                        subtitle = uiState.timeDisplayFormat.label,
-                        showChevron = true,
-                        onClick = { showTimeFormatDialog = true },
-                        modifier = Modifier.testTag("row_time_format")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    AgendaStyleSettingRow(
-                        selectedStyle = uiState.agendaStyle,
-                        onSelectStyle = { viewModel.setAgendaStyle(it) }
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.Image,
-                        iconTint = theme.holidayAccent,
-                        title = "Subject banners",
-                        subtitle = "Tint class cards with soft subject color banners",
-                        checked = uiState.showSubjectBanners,
-                        onCheckedChange = { viewModel.setShowSubjectBanners(it) },
-                        modifier = Modifier.testTag("switch_show_subject_banners")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.AutoAwesome,
-                        iconTint = theme.personalAccent,
-                        title = "Event effects",
-                        subtitle = "Play gentle festive shimmer on campus event days",
-                        checked = uiState.enableEventEffects,
-                        onCheckedChange = { viewModel.setEnableEventEffects(it) },
-                        modifier = Modifier.testTag("switch_enable_event_effects")
-                    )
-                }
-            }
-
-            // 4. Notifications
-            item(key = "section_notifications") {
-                val activeAlertCount = listOf(
-                    uiState.notifyClasses,
-                    uiState.notifyPersonal,
-                    uiState.notifyDeadlines,
-                    uiState.notifyAssessments,
-                    uiState.notifyAnnouncements,
-                    uiState.notifyScheduleChanges
-                ).count { it }
-                val notifSummary = if (activeAlertCount == 0) {
-                    "All alerts muted"
-                } else {
-                    "$activeAlertCount alert types active · ${uiState.notifyLeadMinutes} min lead"
-                }
-
-                HyperSectionCard(
-                    sectionTitle = "Notifications",
-                    collapsible = true,
-                    expanded = expandedSections.contains("notifications"),
-                    onToggleExpanded = { viewModel.toggleSettingsSection("notifications") },
-                    headerSummary = notifSummary,
-                    headerIcon = Icons.Default.NotificationsActive,
-                    headerIconTint = theme.examAccent,
-                    headerTestTag = "header_section_notifications"
-                ) {
-                    HyperSettingRow(
-                        icon = Icons.Default.NotificationsActive,
-                        iconTint = theme.practicalAccent,
-                        title = "Next class alerts",
-                        subtitle = "Quiet alert before classes that disappears at start time",
-                        checked = uiState.notifyClasses,
-                        onCheckedChange = { handleNotificationSwitch("classes", it) },
-                        modifier = Modifier.testTag("switch_notify_classes")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.Notifications,
-                        iconTint = theme.personalAccent,
-                        title = "Personal reminders",
-                        subtitle = "Alert before personal events & duties",
-                        checked = uiState.notifyPersonal,
-                        onCheckedChange = { handleNotificationSwitch("personal", it) },
-                        modifier = Modifier.testTag("switch_notify_personal")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.AutoMirrored.Filled.Assignment,
-                        iconTint = theme.seminarAccent,
-                        title = "Assignment deadlines",
-                        subtitle = "Evening before and morning of deadline",
-                        checked = uiState.notifyDeadlines,
-                        onCheckedChange = { handleNotificationSwitch("deadlines", it) },
-                        modifier = Modifier.testTag("switch_notify_deadlines")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.School,
-                        iconTint = theme.examAccent,
-                        title = "Assessment reminders",
-                        subtitle = "Evening before and 1 hour before assessments",
-                        checked = uiState.notifyAssessments,
-                        onCheckedChange = { handleNotificationSwitch("assessments", it) },
-                        modifier = Modifier.testTag("switch_notify_assessments")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.Notifications,
-                        iconTint = theme.lectureAccent,
-                        title = "Announcements",
-                        subtitle = "Quiet summary alert when new class notices arrive",
-                        checked = uiState.notifyAnnouncements,
-                        onCheckedChange = { handleNotificationSwitch("announcements", it) },
-                        modifier = Modifier.testTag("switch_notify_announcements")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.CalendarMonth,
-                        iconTint = theme.practicalAccent,
-                        title = "Schedule changes",
-                        subtitle = "Alert when classes change or cancel in the next 14 days",
-                        checked = uiState.notifyScheduleChanges,
-                        onCheckedChange = { handleNotificationSwitch("schedule_changes", it) },
-                        modifier = Modifier.testTag("switch_notify_schedule_changes")
-                    )
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Alarm,
-                                contentDescription = null,
-                                tint = theme.lectureAccent,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Lead time before classes",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = textPrimary
-                            )
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        HyperPillChips(
-                            items = leadOptions,
-                            selectedItem = uiState.notifyLeadMinutes,
-                            labelFor = { "$it min" },
-                            onSelect = { viewModel.setNotifyLeadMinutes(it) },
-                            scrollable = false,
-                            tagFor = { "chip_lead_min_$it" }
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Note: Alerts can arrive a few minutes late on some phones due to battery saving.",
-                            fontSize = 11.5.sp,
-                            color = textSecondary,
-                            lineHeight = 16.sp
-                        )
-                    }
-
-                    HorizontalDivider(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        color = dividerColor
-                    )
-
-                    HyperSettingRow(
-                        icon = Icons.Default.NotificationsActive,
-                        iconTint = theme.lectureAccent,
-                        title = "Send test notification",
-                        subtitle = "Post one sample Next class alert now",
-                        showChevron = true,
-                        onClick = { handleNotificationSwitch("test", true) },
-                        modifier = Modifier.testTag("row_send_test_notification")
-                    )
-                }
-            }
-
-            // 5. Advanced (Holidays, Data, Welcome setup)
+            // 5. Advanced (rare tools; Clear all data last with confirmation)
             item(key = "section_advanced") {
                 HyperSectionCard(
                     sectionTitle = "Advanced",
@@ -977,13 +1258,13 @@ fun SettingsScreen(
                     )
 
                     HyperSettingRow(
-                        icon = Icons.Default.DeleteForever,
-                        iconTint = theme.examAccent,
-                        title = "Clear all data",
-                        titleColor = theme.examAccent,
-                        subtitle = "Delete all local events and holidays",
-                        onClick = { showClearConfirmation = true },
-                        modifier = Modifier.testTag("row_clear_all_data")
+                        icon = Icons.Default.Refresh,
+                        iconTint = theme.practicalAccent,
+                        title = "Show welcome screen again",
+                        subtitle = "Set up a class link, batch, or offline CSV files",
+                        showChevron = true,
+                        onClick = { viewModel.reopenOnboarding() },
+                        modifier = Modifier.testTag("row_show_welcome_again")
                     )
 
                     HorizontalDivider(
@@ -992,13 +1273,13 @@ fun SettingsScreen(
                     )
 
                     HyperSettingRow(
-                        icon = Icons.Default.Refresh,
-                        iconTint = theme.practicalAccent,
-                        title = "Show welcome screen again",
-                        subtitle = "Set up a class link, batch, or offline CSV files",
-                        showChevron = true,
-                        onClick = { viewModel.reopenOnboarding() },
-                        modifier = Modifier.testTag("row_show_welcome_again")
+                        icon = Icons.Default.DeleteForever,
+                        iconTint = theme.examAccent,
+                        title = "Clear all data",
+                        titleColor = theme.examAccent,
+                        subtitle = "Delete all local events and holidays",
+                        onClick = { showClearConfirmation = true },
+                        modifier = Modifier.testTag("row_clear_all_data")
                     )
                 }
             }
@@ -1048,7 +1329,7 @@ fun SettingsScreen(
                         icon = Icons.Default.VerifiedUser,
                         iconTint = theme.practicalAccent,
                         title = "Privacy",
-                        subtitle = "ClassTrack collects no data and only contacts the links you add.",
+                        subtitle = stringResource(R.string.updates_app_version_privacy_note),
                         modifier = Modifier.testTag("row_about_privacy")
                     )
 

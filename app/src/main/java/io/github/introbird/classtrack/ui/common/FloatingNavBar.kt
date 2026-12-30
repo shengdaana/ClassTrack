@@ -2,6 +2,7 @@ package io.github.introbird.classtrack.ui.common
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
@@ -38,15 +39,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.introbird.classtrack.R
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
 
 enum class MainNavTab {
@@ -105,6 +109,7 @@ fun FloatingNavBar(
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
     showAddButton: Boolean = true,
+    isAddMenuExpanded: Boolean = false,
     plannerBadgeCount: Int = 0,
     animationsEnabled: Boolean = true
 ) {
@@ -186,6 +191,16 @@ fun FloatingNavBar(
             if (showAddButton) {
                 Spacer(modifier = Modifier.width(10.dp))
 
+                val rotationSpec = if (animationsEnabled) tween<Float>(durationMillis = 160) else snap()
+                val iconRotation by animateFloatAsState(
+                    targetValue = if (isAddMenuExpanded) 45f else 0f,
+                    animationSpec = rotationSpec,
+                    label = "fab_icon_rotation"
+                )
+                val fabDesc = stringResource(
+                    if (isAddMenuExpanded) R.string.fab_menu_close_desc else R.string.fab_menu_open_desc
+                )
+
                 // Separate 48dp Round "+" Button
                 Box(
                     modifier = Modifier
@@ -199,9 +214,11 @@ fun FloatingNavBar(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
-                        contentDescription = "Add New Item",
+                        contentDescription = fabDesc,
                         tint = fabFg,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier
+                            .size(24.dp)
+                            .rotate(iconRotation)
                     )
                 }
             }
@@ -297,20 +314,11 @@ private fun NavTabItem(
             if (badgeCount > 0) {
                 Box(
                     modifier = Modifier
+                        .size(7.dp)
                         .clip(CircleShape)
                         .background(badgeBg)
-                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                        .testTag("${testTag}_badge"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (badgeCount > 9) "9+" else badgeCount.toString(),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        maxLines = 1
-                    )
-                }
+                        .testTag("${testTag}_badge")
+                )
             }
         }
     }

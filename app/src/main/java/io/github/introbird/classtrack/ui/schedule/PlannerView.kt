@@ -36,10 +36,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
+import io.github.introbird.classtrack.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -57,6 +60,9 @@ import androidx.compose.ui.unit.sp
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.data.model.PersonalReminder
 import io.github.introbird.classtrack.data.model.TimetableEvent
+import io.github.introbird.classtrack.domain.common.AssessmentUrgency
+import io.github.introbird.classtrack.domain.common.AssessmentUrgencyHelper
+import io.github.introbird.classtrack.domain.common.ShowPreviousHelper
 import io.github.introbird.classtrack.domain.feed.FaTopicCodec
 import io.github.introbird.classtrack.domain.feed.FeedAnnouncement
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
@@ -65,6 +71,7 @@ import io.github.introbird.classtrack.ui.common.HyperPillChip
 import io.github.introbird.classtrack.ui.common.HyperPillChips
 import io.github.introbird.classtrack.ui.common.HyperPullToRefreshBox
 import io.github.introbird.classtrack.ui.common.HyperSectionCard
+import io.github.introbird.classtrack.ui.common.ShowPreviousToggleRow
 import io.github.introbird.classtrack.ui.common.displaySubject
 import io.github.introbird.classtrack.ui.common.examBadgeLabel
 import io.github.introbird.classtrack.ui.schedule.components.EventQuickActionMenu
@@ -75,7 +82,9 @@ import io.github.introbird.classtrack.ui.schedule.components.formatAssessmentDat
 import io.github.introbird.classtrack.ui.theme.AppThemeSpec
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
 import io.github.introbird.classtrack.ui.theme.LocalUse24HourFormat
+import io.github.introbird.classtrack.ui.tips.TipOfTheDayCard
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -91,7 +100,10 @@ fun PlannerView(
     readAnnouncementIds: Set<String> = emptySet(),
     unreadAnnouncementCount: Int = 0,
     onMarkAnnouncementRead: (String) -> Unit = {},
+    onMarkAnnouncementsRead: (Collection<String>) -> Unit = { ids -> ids.forEach(onMarkAnnouncementRead) },
     onShowNotice: (String) -> Unit = {},
+    initialExpandedAnnouncementId: String? = null,
+    onClearExpandedAnnouncementId: () -> Unit = {},
     plannerMode: PlannerTabMode,
     onSelectPlannerMode: (PlannerTabMode) -> Unit,
     selectedDate: LocalDate,
@@ -113,13 +125,20 @@ fun PlannerView(
     onReminderClick: (PersonalReminder) -> Unit = {},
     onToggleReminderDone: (PersonalReminder) -> Unit = {},
     onDeleteReminder: (PersonalReminder) -> Unit = {},
-    isCurrentTab: Boolean = true
+    isCurrentTab: Boolean = true,
+    showTipOfTheDay: Boolean = false,
+    onOpenTips: () -> Unit = {},
+    onDismissTipOfTheDay: () -> Unit = {}
 ) {
     val theme = LocalAppTheme.current
     val today = remember { LocalDate.now() }
+    val nowTime = remember { LocalTime.now() }
     val todayIso = remember(today) { today.format(DateTimeFormatter.ISO_LOCAL_DATE) }
 
     var reminderFilter by remember { mutableStateOf(ReminderListFilter.PENDING) }
+    var showPreviousAssessments by remember { mutableStateOf(false) }
+    var showPreviousAnnouncements by remember { mutableStateOf(false) }
+    var showPreviousReminders by remember { mutableStateOf(false) }
 
     val pendingReminderCount = remember(personalReminders) {
         personalReminders.count { !it.isDone }
@@ -128,6 +147,23 @@ fun PlannerView(
         events.count { it.eventType == EventType.EXAM && !it.isCancelled && it.date >= todayIso }
     }
 
+    var hasMarkedReadThisVisit by remember(plannerMode, isCurrentTab) { mutableStateOf(false) }
+    LaunchedEffect(plannerMode, isCurrentTab) {
+        if (isCurrentTab && plannerMode == PlannerTabMode.ANNOUNCEMENTS && !hasMarkedReadThisVisit) {
+            hasMarkedReadThisVisit = true
+            val unreadIds = announcements.mapNotNull { item ->
+                item.id.takeIf { it !in readAnnouncementIds }
+            }
+            if (unreadIds.isNotEmpty()) {
+                onMarkAnnouncementsRead(unreadIds)
+            }
+        }
+    }
+
+    val announcementsUnreadSubtitle = stringResource(R.string.announcements_unread_subtitle)
+    val announcementsDefaultSubtitle = stringResource(R.string.announcements_default_subtitle)
+    val announcementsActiveSubtitle = stringResource(R.string.announcements_active_subtitle)
+
     val subtitleText = when (plannerMode) {
         PlannerTabMode.ASSESSMENTS -> {
             if (upcomingAssessmentCount == 0) "Upcoming formative assessments"
@@ -135,10 +171,9 @@ fun PlannerView(
         }
         PlannerTabMode.ANNOUNCEMENTS -> {
             when {
-                unreadAnnouncementCount > 0 ->
-                    "$unreadAnnouncementCount unread announcement${if (unreadAnnouncementCount == 1) "" else "s"}"
-                announcements.isEmpty() -> "Notices and updates from faculty"
-                else -> "${announcements.size} active announcement${if (announcements.size == 1) "" else "s"}"
+                unreadAnnouncementCount > 0 -> announcementsUnreadSubtitle
+                announcements.isEmpty() -> announcementsDefaultSubtitle
+                else -> announcementsActiveSubtitle
             }
         }
         PlannerTabMode.MY_REMINDERS -> {
@@ -211,8 +246,8 @@ fun PlannerView(
                     PlannerTabMode.MY_REMINDERS -> "My reminders"
                 }
             },
-            badgeFor = { mode ->
-                if (mode == PlannerTabMode.ANNOUNCEMENTS) unreadAnnouncementCount else 0
+            dotFor = { mode ->
+                mode == PlannerTabMode.ANNOUNCEMENTS && unreadAnnouncementCount > 0
             },
             onSelect = onSelectPlannerMode,
             scrollable = true,
@@ -243,6 +278,14 @@ fun PlannerView(
                 contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 108.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (showTipOfTheDay) {
+                    item(key = "planner_tip_of_the_day") {
+                        TipOfTheDayCard(
+                            onOpenTips = onOpenTips,
+                            onDismiss = onDismissTipOfTheDay
+                        )
+                    }
+                }
                 if (plannerMode == PlannerTabMode.ASSESSMENTS) {
                     if (filteredAssessments.isEmpty()) {
                         item(key = "empty_assessments_state") {
@@ -255,14 +298,16 @@ fun PlannerView(
                             )
                         }
                     } else {
-                        val upcoming = filteredAssessments.filter { it.date >= todayIso }
-                        val past = filteredAssessments.filter { it.date < todayIso }
+                        val partitioned = ShowPreviousHelper.partitionAssessments(filteredAssessments, today)
+                        val upcoming = partitioned.current
+                        val past = partitioned.previous
 
                         if (upcoming.isNotEmpty()) {
                             items(upcoming, key = { "assess_${it.id}" }) { event ->
                                 PlannerAssessmentCard(
                                     event = event,
                                     today = today,
+                                    nowTime = nowTime,
                                     theme = theme,
                                     onClick = { onClassClick(event) },
                                     onViewSyllabus = { onViewSyllabus(event) },
@@ -274,39 +319,52 @@ fun PlannerView(
                         }
 
                         if (past.isNotEmpty()) {
-                            item(key = "assess_past_header") {
-                                Text(
-                                    text = "Past",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = theme.textSecondary,
-                                    modifier = Modifier.padding(start = 6.dp, top = 8.dp, bottom = 2.dp)
+                            item(key = "assess_show_previous_toggle") {
+                                ShowPreviousToggleRow(
+                                    count = past.size,
+                                    expanded = showPreviousAssessments,
+                                    onToggle = { showPreviousAssessments = !showPreviousAssessments },
+                                    testTag = "toggle_previous_assessments"
                                 )
                             }
-                            items(past.reversed(), key = { "past_assess_${it.id}" }) { event ->
-                                Box(modifier = Modifier.alpha(0.62f)) {
-                                    PlannerAssessmentCard(
-                                        event = event,
-                                        today = today,
-                                        theme = theme,
-                                        onClick = { onClassClick(event) },
-                                        onViewSyllabus = { onViewSyllabus(event) },
-                                        onEdit = onEditEvent,
-                                        onToggleCancel = onToggleCancelEvent,
-                                        onDelete = onDeleteEvent
-                                    )
+                            if (showPreviousAssessments) {
+                                items(past.reversed(), key = { "past_assess_${it.id}" }) { event ->
+                                    Box(modifier = Modifier.alpha(0.68f)) {
+                                        PlannerAssessmentCard(
+                                            event = event,
+                                            today = today,
+                                            nowTime = nowTime,
+                                            theme = theme,
+                                            onClick = { onClassClick(event) },
+                                            onViewSyllabus = { onViewSyllabus(event) },
+                                            onEdit = onEditEvent,
+                                            onToggleCancel = onToggleCancelEvent,
+                                            onDelete = onDeleteEvent
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 } else if (plannerMode == PlannerTabMode.ANNOUNCEMENTS) {
-                    announcementsListItems(
+                    val partitionedAnnouncements = ShowPreviousHelper.partitionAnnouncements(
                         announcements = filteredAnnouncements,
+                        readIds = readAnnouncementIds,
+                        today = today
+                    )
+                    val expandPreviousForTarget = initialExpandedAnnouncementId != null &&
+                        partitionedAnnouncements.previous.any { it.id == initialExpandedAnnouncementId }
+                    announcementsListItems(
+                        announcements = partitionedAnnouncements.current,
                         readIds = readAnnouncementIds,
                         today = today,
                         theme = theme,
                         onMarkRead = onMarkAnnouncementRead,
-                        onShowNotice = onShowNotice
+                        onShowNotice = onShowNotice,
+                        initialExpandedAnnouncementId = initialExpandedAnnouncementId,
+                        previousAnnouncements = partitionedAnnouncements.previous,
+                        showPrevious = showPreviousAnnouncements || expandPreviousForTarget,
+                        onToggleShowPrevious = { showPreviousAnnouncements = !showPreviousAnnouncements }
                     )
                 } else {
                     item(key = "reminder_filter_chips") {
@@ -350,7 +408,12 @@ fun PlannerView(
                             )
                         }
                     } else {
-                        filteredReminders.groupBy { it.date }.forEach { (dateStr, remindersOnDate) ->
+                        val partitionedReminders = ShowPreviousHelper.partitionReminders(
+                            reminders = filteredReminders,
+                            nowDate = today,
+                            nowTime = nowTime
+                        )
+                        partitionedReminders.current.groupBy { it.date }.forEach { (dateStr, remindersOnDate) ->
                             item(key = "rem_hdr_$dateStr") {
                                 PlannerDateHeader(dateStr = dateStr, today = today, theme = theme)
                             }
@@ -363,6 +426,35 @@ fun PlannerView(
                                     onToggleDone = { onToggleReminderDone(reminder) },
                                     onDelete = { onDeleteReminder(reminder) }
                                 )
+                            }
+                        }
+
+                        if (partitionedReminders.previous.isNotEmpty()) {
+                            item(key = "rem_show_previous_toggle") {
+                                ShowPreviousToggleRow(
+                                    count = partitionedReminders.previous.size,
+                                    expanded = showPreviousReminders,
+                                    onToggle = { showPreviousReminders = !showPreviousReminders },
+                                    testTag = "toggle_previous_reminders"
+                                )
+                            }
+                            if (showPreviousReminders) {
+                                partitionedReminders.previous.reversed().groupBy { it.date }.forEach { (dateStr, remindersOnDate) ->
+                                    item(key = "prev_rem_hdr_$dateStr") {
+                                        PlannerDateHeader(dateStr = dateStr, today = today, theme = theme)
+                                    }
+                                    items(remindersOnDate, key = { "prev_rem_${it.id}" }) { reminder ->
+                                        Box(modifier = Modifier.alpha(0.68f)) {
+                                            PersonalReminderCard(
+                                                reminder = reminder,
+                                                theme = theme,
+                                                onClick = { onReminderClick(reminder) },
+                                                onToggleDone = { onToggleReminderDone(reminder) },
+                                                onDelete = { onDeleteReminder(reminder) }
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -413,6 +505,7 @@ private fun PlannerDateHeader(
 private fun PlannerAssessmentCard(
     event: TimetableEvent,
     today: LocalDate,
+    nowTime: LocalTime,
     theme: AppThemeSpec,
     onClick: () -> Unit,
     onViewSyllabus: () -> Unit,
@@ -428,14 +521,15 @@ private fun PlannerAssessmentCard(
     val subjectLabel = remember(event, style.isPosting) { event.displaySubject(style.isPosting) }
     val badgeLabel = remember(event.examKind) { event.examBadgeLabel() }
     val (decodedTitle, decodedSyllabus) = remember(event.topic) { FaTopicCodec.decode(event.topic) }
-    val countdownLabel = remember(event.date, today) { formatAssessmentCountdown(event.date, today) }
+    val urgencyInfo = remember(event.date, event.startTime, event.endTime, today, nowTime) {
+        AssessmentUrgencyHelper.classify(event.date, event.startTime, event.endTime, today, nowTime)
+    }
     val compactDate = remember(event.date) { formatAssessmentDate(event.date, includeYear = false) }
     val venueClean = event.venue?.trim()?.takeIf { it.isNotEmpty() }
     val metaLine = remember(
         compactDate,
         event.startTime,
         event.endTime,
-        countdownLabel,
         event.isCancelled,
         venueClean,
         use24Hour
@@ -443,16 +537,34 @@ private fun PlannerAssessmentCard(
         buildList {
             add(compactDate)
             add(TimeFormatHelper.formatTimeRange(event.startTime, event.endTime, use24Hour))
-            if (!event.isCancelled && countdownLabel != null) add(countdownLabel)
             if (venueClean != null) add(venueClean)
         }.joinToString(" · ")
     }
 
+    val (blockBg, blockFg) = when (urgencyInfo?.urgency) {
+        AssessmentUrgency.SAFE -> theme.urgencySafeBg to theme.urgencySafeFg
+        AssessmentUrgency.SOON -> theme.urgencySoonBg to theme.urgencySoonFg
+        AssessmentUrgency.URGENT -> theme.urgencyUrgentBg to theme.urgencyUrgentFg
+        AssessmentUrgency.PAST, null -> theme.surfaceVariantBg to theme.textSecondary
+    }
+    val blockPrimaryLabel = when {
+        urgencyInfo == null -> stringResource(R.string.urgency_past)
+        urgencyInfo.isRunningNow -> stringResource(R.string.urgency_now)
+        urgencyInfo.urgency == AssessmentUrgency.PAST -> stringResource(R.string.urgency_past)
+        urgencyInfo.daysRemaining == 0L -> stringResource(R.string.urgency_today)
+        else -> urgencyInfo.primaryText
+    }
+    val blockSecondaryLabel = when {
+        urgencyInfo == null || urgencyInfo.secondaryText == null -> null
+        urgencyInfo.daysRemaining == 1L -> stringResource(R.string.urgency_day_singular)
+        else -> stringResource(R.string.urgency_day_plural)
+    }
+
     Box(modifier = Modifier.fillMaxWidth()) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 64.dp)
+                .defaultMinSize(minHeight = 80.dp)
                 .then(if (event.isCancelled) Modifier.alpha(0.5f) else Modifier)
                 .clip(RoundedCornerShape(20.dp))
                 .background(style.containerColor)
@@ -463,121 +575,156 @@ private fun PlannerAssessmentCard(
                         showQuickMenu = true
                     }
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .testTag("event_card_${event.id}")
+                .testTag("event_card_${event.id}"),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            // Line 1: Subject name + exam kind badge at top right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+            // Design B: Left days/urgency block (always displays text, never color alone)
+            Box(
+                modifier = Modifier
+                    .width(68.dp)
+                    .defaultMinSize(minHeight = 80.dp)
+                    .background(blockBg)
+                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    .testTag("assessment_urgency_block_${event.id}"),
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = subjectLabel,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = style.titleColor,
-                    textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (event.isCancelled) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(theme.errorContainerColor)
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "Cancelled",
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = theme.onErrorContainerColor
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(style.titleColor)
-                            .padding(horizontal = 9.dp, vertical = 2.dp)
-                            .testTag("planner_fa_badge_${event.id}")
-                    ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = blockPrimaryLabel,
+                        fontSize = if (blockSecondaryLabel == null) 14.sp else 21.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = blockFg,
+                        maxLines = 1
+                    )
+                    if (blockSecondaryLabel != null) {
                         Text(
-                            text = badgeLabel,
+                            text = blockSecondaryLabel,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = style.containerColor
+                            fontWeight = FontWeight.SemiBold,
+                            color = blockFg,
+                            maxLines = 1
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
-
-            // Line 2: Title + date / time range / countdown on left, "View syllabus" button on right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            // Right subject-colored body
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (decodedTitle.isNotBlank()) {
+                    Text(
+                        text = subjectLabel,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = style.titleColor,
+                        textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (event.isCancelled) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(theme.errorContainerColor)
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "Cancelled",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = theme.onErrorContainerColor
+                                )
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(style.titleColor)
+                                .padding(horizontal = 9.dp, vertical = 2.dp)
+                                .testTag("planner_fa_badge_${event.id}")
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = style.containerColor
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (decodedTitle.isNotBlank()) {
+                            Text(
+                                text = decodedTitle,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = style.titleColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
-                            text = decodedTitle,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = style.titleColor,
-                            maxLines = 1,
+                            text = metaLine,
+                            fontSize = 12.sp,
+                            color = style.secondaryTextColor,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(
-                        text = metaLine,
-                        fontSize = 12.sp,
-                        color = style.secondaryTextColor,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
 
-                if (decodedSyllabus.isNotBlank()) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    TextButton(
-                        onClick = onViewSyllabus,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.textButtonColors(
-                            containerColor = style.titleColor.copy(alpha = 0.12f),
-                            contentColor = style.titleColor
-                        ),
-                        modifier = Modifier
-                            .defaultMinSize(minHeight = 48.dp)
-                            .testTag("btn_view_syllabus_${event.id}")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MenuBook,
-                            contentDescription = null,
-                            modifier = Modifier.size(15.dp)
-                        )
-                        Spacer(modifier = Modifier.width(5.dp))
-                        Text(
-                            text = "View syllabus",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                    if (decodedSyllabus.isNotBlank()) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        TextButton(
+                            onClick = onViewSyllabus,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.textButtonColors(
+                                containerColor = style.titleColor.copy(alpha = 0.12f),
+                                contentColor = style.titleColor
+                            ),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("btn_view_syllabus_${event.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.MenuBook,
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text = "View syllabus",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                 }
             }

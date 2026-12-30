@@ -394,8 +394,9 @@ class FeedAndNoClassLogicTest {
         )
         assertEquals(2, assessmentPlan.triggers.size)
         assertTrue(assessmentPlan.triggers.all { it.channelId == NotificationTriggerCalculator.CHANNEL_ASSESSMENTS })
-        assertTrue(assessmentPlan.triggers.any { it.title.startsWith("Assessment tomorrow") && it.body.contains("FA-2") })
-        assertTrue(assessmentPlan.triggers.any { it.title.startsWith("Assessment in 1 hour") && it.body.contains("Exam Hall") })
+        assertTrue(assessmentPlan.triggers.all { it.eventId == faEvent.id })
+        assertTrue(assessmentPlan.triggers.any { it.title == "Microbiology internal tomorrow" && it.body.contains("Exam Hall") })
+        assertTrue(assessmentPlan.triggers.any { it.title.startsWith("Microbiology internal starts at ") && it.body == "Exam Hall" })
     }
 
     @Test

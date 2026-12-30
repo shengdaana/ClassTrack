@@ -62,7 +62,8 @@ fun AssessmentCard(
     isMasterAssessmentsEnabled: Boolean,
     onToggleReminder: (Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onOpenNotificationSettings: () -> Unit = {}
+    onOpenNotificationSettings: () -> Unit = {},
+    onEnableMasterAssessments: (() -> Unit)? = null
 ) {
     val theme = LocalAppTheme.current
     val use24Hour = LocalUse24HourFormat.current
@@ -353,19 +354,42 @@ fun AssessmentCard(
                         )
                     }
                     if (!isMasterAssessmentsEnabled) {
-                        TextButton(
-                            onClick = onOpenNotificationSettings,
-                            modifier = Modifier
-                                .align(Alignment.End)
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("btn_assessment_turn_on_settings")
+                        Row(
+                            modifier = Modifier.align(Alignment.End),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(
-                                text = "Turn on in Settings",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = theme.linkAccentColor
-                            )
+                            if (onEnableMasterAssessments != null) {
+                                TextButton(
+                                    onClick = onEnableMasterAssessments,
+                                    modifier = Modifier
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .testTag("btn_assessment_turn_on_now")
+                                ) {
+                                    Text(
+                                        text = androidx.compose.ui.res.stringResource(
+                                            io.github.introbird.classtrack.R.string.assessment_turn_on_alerts
+                                        ),
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = theme.examAccent
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = onOpenNotificationSettings,
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_assessment_turn_on_settings")
+                            ) {
+                                Text(
+                                    text = androidx.compose.ui.res.stringResource(
+                                        io.github.introbird.classtrack.R.string.assessment_turn_on_settings
+                                    ),
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = theme.linkAccentColor
+                                )
+                            }
                         }
                     }
                 }

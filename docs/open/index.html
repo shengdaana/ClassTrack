@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Open timetable in ClassTrack</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f4f6fb;
+      --card: #ffffff;
+      --text: #151828;
+      --muted: #5a607a;
+      --accent: #4c5bd4;
+      --border: #dfe3f0;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f1224;
+        --card: #191e36;
+        --text: #eef1fa;
+        --muted: #a3aac7;
+        --accent: #7f8ce8;
+        --border: #2d3454;
+      }
+    }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      min-height: 100vh;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      box-sizing: border-box;
+    }
+    main {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 20px;
+      max-width: 460px;
+      width: 100%;
+      padding: 28px;
+      box-sizing: border-box;
+    }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    p { margin: 0 0 16px; color: var(--muted); line-height: 1.5; font-size: 14px; }
+    .url-box {
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      font-family: ui-monospace, monospace;
+      font-size: 12px;
+      word-break: break-all;
+      margin-bottom: 18px;
+    }
+    a.btn {
+      display: inline-block;
+      background: var(--accent);
+      color: #ffffff;
+      text-decoration: none;
+      padding: 12px 20px;
+      border-radius: 14px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .note { margin-top: 16px; font-size: 12px; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Open timetable in ClassTrack</h1>
+    <p id="status">Tap the button below to review and add this HTTPS timetable link in ClassTrack.</p>
+    <div class="url-box" id="manifest-preview">No manifest link provided.</div>
+    <a class="btn" id="open-btn" href="https://github.com/shengdaana/ClassTrack/releases" hidden>Open in ClassTrack</a>
+    <p class="note">This page runs completely in your browser and sends no data anywhere.</p>
+  </main>
+  <script>
+    (function () {
+      var params = new URLSearchParams(window.location.search);
+      var raw = (params.get("manifest") || "").trim();
+      var preview = document.getElementById("manifest-preview");
+      var btn = document.getElementById("open-btn");
+      var status = document.getElementById("status");
+      if (!raw || !raw.toLowerCase().startsWith("https://")) {
+        preview.textContent = "Please pass a valid ?manifest=https://... parameter.";
+        status.textContent = "Missing or non-HTTPS timetable link.";
+        return;
+      }
+      preview.textContent = raw;
+      btn.href = "classtrack://setup?manifest=" + encodeURIComponent(raw);
+      btn.hidden = false;
+    })();
+  </script>
+</body>
+</html>

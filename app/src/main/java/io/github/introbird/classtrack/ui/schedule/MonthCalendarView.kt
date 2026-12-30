@@ -1,6 +1,7 @@
 package io.github.introbird.classtrack.ui.schedule
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -43,12 +47,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.introbird.classtrack.R
 import io.github.introbird.classtrack.data.model.AcademicHoliday
 import io.github.introbird.classtrack.data.model.AssignmentItem
 import io.github.introbird.classtrack.data.model.EventType
@@ -56,10 +64,13 @@ import io.github.introbird.classtrack.data.model.TimetableEvent
 import io.github.introbird.classtrack.domain.conflict.ConflictDetector
 import io.github.introbird.classtrack.domain.feed.AssignmentFeedParser
 import io.github.introbird.classtrack.domain.feed.FaTopicCodec
+import io.github.introbird.classtrack.domain.timetable.DayPostingOverlay
 import io.github.introbird.classtrack.domain.timetable.MonthGridCalculator
 import io.github.introbird.classtrack.domain.timetable.MonthGridCell
 import io.github.introbird.classtrack.domain.timetable.NoClassVisibilityHelper
 import io.github.introbird.classtrack.domain.timetable.PendingAssignmentMarkerHelper
+import io.github.introbird.classtrack.domain.timetable.PostingRange
+import io.github.introbird.classtrack.domain.timetable.PostingRangeCalculator
 import io.github.introbird.classtrack.ui.common.EventColorHelper
 import io.github.introbird.classtrack.ui.common.HyperPullToRefreshBox
 import io.github.introbird.classtrack.ui.common.HyperThemeDefaults
@@ -102,7 +113,9 @@ fun MonthCalendarView(
     onToggleCancelEvent: ((TimetableEvent) -> Unit)? = null,
     onDeleteEvent: ((TimetableEvent) -> Unit)? = null,
     isRefreshing: Boolean = false,
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    showPostingsOverlay: Boolean = false,
+    onToggleShowPostingsOverlay: (() -> Unit)? = null
 ) {
     val theme = LocalAppTheme.current
     val screenBg = theme.screenBg
@@ -170,6 +183,13 @@ fun MonthCalendarView(
     }
     val monthDayAssignments = remember(allAssignments, selectedDateIso) {
         PendingAssignmentMarkerHelper.assignmentsForMonthDay(allAssignments, selectedDateIso)
+    }
+    val postingOverlay = remember(showPostingsOverlay, currentMonth, allEvents) {
+        if (showPostingsOverlay) {
+            PostingRangeCalculator.buildMonthOverlay(currentMonth, allEvents)
+        } else {
+            null
+        }
     }
 
     var totalDrag by remember { mutableFloatStateOf(0f) }
@@ -253,10 +273,38 @@ fun MonthCalendarView(
                 }
             }
 
+            if (onToggleShowPostingsOverlay != null) {
+                val postingsCd = stringResource(R.string.month_postings_switch_cd)
+                FilterChip(
+                    selected = showPostingsOverlay,
+                    onClick = onToggleShowPostingsOverlay,
+                    label = {
+                        Text(
+                            text = stringResource(R.string.month_postings_switch),
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = if (theme.isDark) 0.28f else 0.14f),
+                        selectedLabelColor = MaterialTheme.colorScheme.primary,
+                        containerColor = controlBg,
+                        labelColor = textPrimary
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .padding(end = 6.dp)
+                        .defaultMinSize(minHeight = 48.dp)
+                        .semantics { contentDescription = postingsCd }
+                        .testTag("month_postings_toggle")
+                )
+            }
+
             Box(
                 modifier = Modifier
+                    .defaultMinSize(minWidth = 56.dp, minHeight = 48.dp)
                     .height(36.dp)
-                    .defaultMinSize(minWidth = 56.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(controlBg)
                     .clickable { onGoToToday() }
@@ -342,6 +390,7 @@ fun MonthCalendarView(
                                         isSelected = cell.date == selectedDate,
                                         isToday = cell.date == today,
                                         hasPendingAssignment = cell.date.toString() in pendingAssignmentDates,
+                                        postingDay = postingOverlay?.byDate?.get(cell.date),
                                         theme = theme,
                                         selectedBg = selectedBg,
                                         selectedFg = selectedFg,
@@ -355,6 +404,17 @@ fun MonthCalendarView(
                             }
                         }
                     }
+                }
+            }
+
+            if (postingOverlay != null) {
+                item(key = "month_postings_legend") {
+                    MonthPostingsLegendCard(
+                        ranges = postingOverlay.ranges,
+                        unrecognizedCount = postingOverlay.unrecognizedRows.size,
+                        highlightDate = today,
+                        theme = theme
+                    )
                 }
             }
 
@@ -623,11 +683,115 @@ private fun MonthDayAssignmentCard(
 }
 
 @Composable
+private fun MonthPostingsLegendCard(
+    ranges: List<PostingRange>,
+    unrecognizedCount: Int,
+    highlightDate: LocalDate,
+    theme: AppThemeSpec
+) {
+    val rangeDateFormatter = remember { DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH) }
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = theme.surfaceBg,
+        tonalElevation = 0.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("month_postings_legend_card")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.month_postings_legend_title),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = theme.textSecondary
+            )
+
+            if (ranges.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.month_postings_none),
+                    fontSize = 13.sp,
+                    color = theme.textSecondary
+                )
+            } else {
+                ranges.forEach { range ->
+                    val style = EventColorHelper.getColorStyleForSubject(range.subject, theme)
+                    val isActive = range.contains(highlightDate)
+                    val dateLabel = if (range.startDate == range.endDate) {
+                        range.startDate.format(rangeDateFormatter)
+                    } else {
+                        "${range.startDate.format(rangeDateFormatter)} – ${range.endDate.format(rangeDateFormatter)}"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isActive) style.containerColor.copy(alpha = 0.55f) else Color.Transparent)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(style.titleColor)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = range.subject,
+                            fontSize = 13.sp,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = theme.textPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = dateLabel,
+                            fontSize = 12.sp,
+                            color = theme.textSecondary
+                        )
+                        if (isActive) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(style.titleColor)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.month_postings_active),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = style.containerColor
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (unrecognizedCount > 0) {
+                Text(
+                    text = stringResource(R.string.month_postings_unrecognized, unrecognizedCount),
+                    fontSize = 11.5.sp,
+                    color = theme.textSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MonthDayCell(
     cell: MonthGridCell,
     isSelected: Boolean,
     isToday: Boolean,
     hasPendingAssignment: Boolean,
+    postingDay: DayPostingOverlay?,
     theme: AppThemeSpec,
     selectedBg: Color,
     selectedFg: Color,
@@ -642,10 +806,28 @@ private fun MonthDayCell(
     val visibleDots = displayEvents.take(3)
     val hasOverflow = displayEvents.size > 3
 
+    val postingStyle = postingDay?.let {
+        EventColorHelper.getColorStyleForSubject(it.primary.subject, theme)
+    }
+
     val numberColor = when {
         isSelected -> selectedFg
+        postingStyle != null && cell.isCurrentMonth -> postingStyle.titleColor
         cell.isCurrentMonth -> textPrimary
         else -> textSecondary.copy(alpha = 0.38f)
+    }
+
+    val cellBg = when {
+        isSelected -> selectedBg
+        postingStyle != null -> postingStyle.containerColor.copy(alpha = if (cell.isCurrentMonth) 0.72f else 0.32f)
+        isToday -> todayTint
+        else -> Color.Transparent
+    }
+
+    val borderModifier = if (postingDay?.isChangeDay == true && postingStyle != null && !isSelected) {
+        Modifier.border(1.5.dp, postingStyle.titleColor, RoundedCornerShape(14.dp))
+    } else {
+        Modifier
     }
 
     Box(
@@ -653,13 +835,8 @@ private fun MonthDayCell(
             .aspectRatio(1f)
             .padding(2.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(
-                when {
-                    isSelected -> selectedBg
-                    isToday -> todayTint
-                    else -> Color.Transparent
-                }
-            )
+            .background(cellBg)
+            .then(borderModifier)
             .clickable { onClick() }
             .testTag("month_cell_${cell.date}"),
         contentAlignment = Alignment.Center
@@ -690,6 +867,21 @@ private fun MonthDayCell(
             )
         }
 
+        // Confirmed Phase 1 choice: overlap badge "+1" (or "+N") when two or more postings overlap
+        if (postingDay != null && postingDay.extraCount > 0) {
+            Text(
+                text = "+${postingDay.extraCount}",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (isSelected) selectedFg else (postingStyle?.titleColor ?: textPrimary),
+                lineHeight = 9.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 3.dp)
+                    .testTag("month_posting_overlap_${cell.date}")
+            )
+        }
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -697,7 +889,7 @@ private fun MonthDayCell(
             Text(
                 text = cell.date.dayOfMonth.toString(),
                 fontSize = 13.5.sp,
-                fontWeight = if (isSelected || isToday) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = if (isSelected || isToday || postingDay?.isChangeDay == true) FontWeight.Bold else FontWeight.Medium,
                 color = numberColor
             )
 

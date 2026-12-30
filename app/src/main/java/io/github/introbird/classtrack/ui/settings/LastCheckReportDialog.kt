@@ -43,6 +43,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.introbird.classtrack.domain.feed.FeedCheckHistoryEntry
 import io.github.introbird.classtrack.domain.feed.FeedCheckReport
 import io.github.introbird.classtrack.domain.feed.FeedDiagnosticEntry
+import io.github.introbird.classtrack.domain.feed.FeedFailureReasonFormatter
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
 import io.github.introbird.classtrack.ui.theme.LocalUse24HourFormat
@@ -116,7 +117,7 @@ fun LastCheckReportDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = report.summaryLine.ifBlank { "Checked" },
+                            text = FeedFailureReasonFormatter.toPlainReason(report.summaryLine.ifBlank { "Checked" }),
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Medium,
                             color = theme.textPrimary
@@ -325,7 +326,7 @@ private fun CheckHistoryRow(
             }
         }
         Text(
-            text = entry.outcomeSummary,
+            text = FeedFailureReasonFormatter.toPlainReason(entry.outcomeSummary),
             fontSize = 11.5.sp,
             color = theme.textSecondary,
             lineHeight = 15.sp
@@ -386,6 +387,12 @@ private fun ReportFeedRow(entry: FeedDiagnosticEntry) {
         else -> theme.textSecondary
     }
 
+    val displayOutcome = if (isFailure) {
+        FeedFailureReasonFormatter.toPlainReason(entry.outcome, entry.httpStatus)
+    } else {
+        entry.outcome
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -413,7 +420,7 @@ private fun ReportFeedRow(entry: FeedDiagnosticEntry) {
                     .padding(horizontal = 9.dp, vertical = 3.dp)
             ) {
                 Text(
-                    text = entry.outcome,
+                    text = displayOutcome,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = badgeColor

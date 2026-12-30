@@ -1,11 +1,13 @@
 package io.github.introbird.classtrack.ui.schedule.components
 
 import android.app.DatePickerDialog
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +23,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Lightbulb
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenu
@@ -42,15 +46,83 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import io.github.introbird.classtrack.R
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.ui.schedule.CalendarViewMode
+import io.github.introbird.classtrack.ui.theme.ClassTrackTheme
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+
+internal data class DayHeaderFitDecision(
+    val collapseToOverflow: Boolean,
+    val stackButtonsBelow: Boolean,
+    val useCompactDate: Boolean,
+    val titleFontSizeSp: Float
+)
+
+internal fun computeDayHeaderFitDecision(
+    innerWidthPx: Float,
+    expandedButtonsWidthPx: Float,
+    collapsedButtonsWidthPx: Float,
+    columnSpacerPx: Float,
+    safetyPx: Float,
+    titleWidthsByFontSp: List<Pair<Float, Float>>,
+    fullDateWidthPx: Float
+): DayHeaderFitDecision {
+    val defaultTitleSizeSp = titleWidthsByFontSp.firstOrNull()?.first ?: 27f
+    val defaultTitleWidthPx = titleWidthsByFontSp.firstOrNull()?.second ?: 0f
+
+    val availableExpandedPx = (innerWidthPx - expandedButtonsWidthPx - columnSpacerPx).coerceAtLeast(0f)
+    val fitsExpanded = defaultTitleWidthPx + safetyPx <= availableExpandedPx &&
+        fullDateWidthPx + safetyPx <= availableExpandedPx
+
+    if (fitsExpanded) {
+        return DayHeaderFitDecision(
+            collapseToOverflow = false,
+            stackButtonsBelow = false,
+            useCompactDate = false,
+            titleFontSizeSp = defaultTitleSizeSp
+        )
+    }
+
+    val availableCollapsedPx = (innerWidthPx - collapsedButtonsWidthPx - columnSpacerPx).coerceAtLeast(0f)
+    val fittingSingleRowTitle = titleWidthsByFontSp.firstOrNull { (_, w) ->
+        w + safetyPx <= availableCollapsedPx
+    }
+
+    val stackButtonsBelow = fittingSingleRowTitle == null
+    val resolvedTitleSizeSp = if (fittingSingleRowTitle != null) {
+        fittingSingleRowTitle.first
+    } else {
+        titleWidthsByFontSp.firstOrNull { (_, w) ->
+            w + safetyPx <= innerWidthPx
+        }?.first ?: (titleWidthsByFontSp.lastOrNull()?.first ?: 18f)
+    }
+
+    val textAreaWidthPx = if (stackButtonsBelow) innerWidthPx else availableCollapsedPx
+    val fullDateFitsCollapsed = fullDateWidthPx + safetyPx <= textAreaWidthPx
+
+    return DayHeaderFitDecision(
+        collapseToOverflow = true,
+        stackButtonsBelow = stackButtonsBelow,
+        useCompactDate = !fullDateFitsCollapsed,
+        titleFontSizeSp = resolvedTitleSizeSp
+    )
+}
 
 @Composable
 fun ScheduleHeader(
@@ -68,10 +140,15 @@ fun ScheduleHeader(
     title: String = "Schedule",
     showFilterButton: Boolean = true,
     showCalendarButton: Boolean = true,
-    isCurrentTab: Boolean = true
+    isCurrentTab: Boolean = true,
+    showTipsButton: Boolean = false,
+    hasUnreadTips: Boolean = false,
+    onOpenTips: () -> Unit = {}
 ) {
     val theme = LocalAppTheme.current
     val context = LocalContext.current
+    val density = LocalDensity.current
+    val textMeasurer = rememberTextMeasurer()
 
     val controlBg = theme.surfaceBg
     val textPrimary = theme.textPrimary
@@ -82,6 +159,7 @@ fun ScheduleHeader(
     var isSearchExpanded by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
     var showCalendarMenu by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     val datePickerDialog = remember(selectedDate) {
         DatePickerDialog(
@@ -110,97 +188,78 @@ fun ScheduleHeader(
         CalendarViewMode.ASSIGNMENTS -> "assignments_header_subtitle"
     }
 
+    val compactDayDate = remember(selectedDate) {
+        selectedDate.format(DateTimeFormatter.ofPattern("EEE, d MMM"))
+    }
+    val tipsContentDesc = stringResource(R.string.tips_icon_cd)
+    val unreadBadgeDesc = stringResource(R.string.tips_unread_badge_cd)
+
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    fontSize = 27.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = textPrimary,
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag(titleTag)
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val isDayHeader = currentViewMode == CalendarViewMode.DAY
+            val innerWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp)
+
+            val fitDecision = if (!isDayHeader) {
+                DayHeaderFitDecision(
+                    collapseToOverflow = false,
+                    stackButtonsBelow = false,
+                    useCompactDate = false,
+                    titleFontSizeSp = 27f
                 )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 13.sp,
-                    color = textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag(subtitleTag)
+            } else {
+                val expandedButtonCount = 2 +
+                    (if (showFilterButton) 1 else 0) +
+                    (if (showCalendarButton) 1 else 0) +
+                    (if (showTipsButton) 1 else 0)
+                val collapsedButtonCount = 2 + (if (showCalendarButton) 1 else 0)
+                val expandedButtonsWidth = (expandedButtonCount * 48 + (expandedButtonCount - 1).coerceAtLeast(0) * 6).dp
+                val collapsedButtonsWidth = (collapsedButtonCount * 48 + (collapsedButtonCount - 1).coerceAtLeast(0) * 6).dp
+
+                val innerWidthPx = with(density) { innerWidth.toPx() }
+                val expandedButtonsWidthPx = with(density) { expandedButtonsWidth.toPx() }
+                val collapsedButtonsWidthPx = with(density) { collapsedButtonsWidth.toPx() }
+                val columnSpacerPx = with(density) { 8.dp.toPx() }
+                val safetyPx = with(density) { 2.dp.toPx() }
+
+                val candidateSizes = listOf(27f, 24f, 22f, 20f, 18f)
+                val titleWidths = remember(title, density, candidateSizes) {
+                    candidateSizes.map { sizeSp ->
+                        val widthPx = textMeasurer.measure(
+                            text = title,
+                            style = TextStyle(fontSize = sizeSp.sp, fontWeight = FontWeight.Medium),
+                            softWrap = false,
+                            maxLines = 1
+                        ).size.width.toFloat()
+                        sizeSp to widthPx
+                    }
+                }
+                val fullDateWidthPx = remember(subtitle, density) {
+                    textMeasurer.measure(
+                        text = subtitle,
+                        style = TextStyle(fontSize = 13.sp),
+                        softWrap = false,
+                        maxLines = 1
+                    ).size.width.toFloat()
+                }
+
+                computeDayHeaderFitDecision(
+                    innerWidthPx = innerWidthPx,
+                    expandedButtonsWidthPx = expandedButtonsWidthPx,
+                    collapsedButtonsWidthPx = collapsedButtonsWidthPx,
+                    columnSpacerPx = columnSpacerPx,
+                    safetyPx = safetyPx,
+                    titleWidthsByFontSp = titleWidths,
+                    fullDateWidthPx = fullDateWidthPx
                 )
             }
 
-            Spacer(modifier = Modifier.width(8.dp))
+            val displayedSubtitle = if (fitDecision.collapseToOverflow && fitDecision.useCompactDate) {
+                compactDayDate
+            } else {
+                subtitle
+            }
 
-            // Order: Search, Filter, Calendar, Settings (6dp gaps, fits 360dp cleanly)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RoundActionButton(
-                    icon = Icons.Default.Search,
-                    contentDescription = "Search Schedule",
-                    containerColor = controlBg,
-                    iconTint = if (isSearchExpanded || searchQuery.isNotEmpty()) activeAccent else textPrimary,
-                    onClick = { isSearchExpanded = !isSearchExpanded },
-                    testTag = "button_search_toggle"
-                )
-
-                if (showFilterButton) {
-                    Box {
-                        RoundActionButton(
-                            icon = Icons.Default.FilterList,
-                            contentDescription = "Filter Events",
-                            containerColor = controlBg,
-                            iconTint = if (selectedEventTypeFilter != null) activeAccent else textPrimary,
-                            onClick = { showFilterMenu = true },
-                            testTag = "button_filter_menu"
-                        )
-                        DropdownMenu(
-                            expanded = showFilterMenu,
-                            onDismissRequest = { showFilterMenu = false },
-                            containerColor = controlBg
-                        ) {
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = "All Categories",
-                                        fontWeight = if (selectedEventTypeFilter == null) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                onClick = {
-                                    showFilterMenu = false
-                                    onSelectEventTypeFilter(null)
-                                }
-                            )
-                            EventType.entries.forEach { type ->
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = type.name,
-                                            fontWeight = if (selectedEventTypeFilter == type) FontWeight.Bold else FontWeight.Normal
-                                        )
-                                    },
-                                    onClick = {
-                                        showFilterMenu = false
-                                        onSelectEventTypeFilter(type)
-                                    }
-                                )
-                            }
-                        }
-                    }
-                }
-
+            val calendarButton: @Composable () -> Unit = {
                 if (showCalendarButton) {
                     Box {
                         RoundActionButton(
@@ -267,7 +326,45 @@ fun ScheduleHeader(
                         }
                     }
                 }
+            }
 
+            val filterDropdownMenu: @Composable () -> Unit = {
+                DropdownMenu(
+                    expanded = showFilterMenu,
+                    onDismissRequest = { showFilterMenu = false },
+                    containerColor = controlBg,
+                    modifier = Modifier.testTag("menu_filter_categories")
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "All Categories",
+                                fontWeight = if (selectedEventTypeFilter == null) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        onClick = {
+                            showFilterMenu = false
+                            onSelectEventTypeFilter(null)
+                        }
+                    )
+                    EventType.entries.forEach { type ->
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    text = type.name,
+                                    fontWeight = if (selectedEventTypeFilter == type) FontWeight.Bold else FontWeight.Normal
+                                )
+                            },
+                            onClick = {
+                                showFilterMenu = false
+                                onSelectEventTypeFilter(type)
+                            }
+                        )
+                    }
+                }
+            }
+
+            val settingsButton: @Composable () -> Unit = {
                 RoundActionButton(
                     icon = Icons.Default.Settings,
                     contentDescription = "Settings",
@@ -276,6 +373,263 @@ fun ScheduleHeader(
                     onClick = onOpenSettings,
                     testTag = if (isCurrentTab) "button_settings" else "button_settings_inactive"
                 )
+            }
+
+            val moreOverflowButton: @Composable () -> Unit = {
+                Box {
+                    RoundActionButton(
+                        icon = Icons.Default.MoreVert,
+                        contentDescription = stringResource(R.string.header_more_options),
+                        containerColor = controlBg,
+                        iconTint = if (isSearchExpanded || searchQuery.isNotEmpty() || selectedEventTypeFilter != null) {
+                            activeAccent
+                        } else {
+                            textPrimary
+                        },
+                        onClick = { showMoreMenu = true },
+                        testTag = if (isCurrentTab) "button_more_menu" else "button_more_menu_inactive"
+                    )
+                    if (showTipsButton && hasUnreadTips) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(theme.examAccent)
+                                .semantics { contentDescription = unreadBadgeDesc }
+                                .testTag(if (isCurrentTab) "button_more_unread_dot" else "button_more_unread_dot_inactive")
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showMoreMenu,
+                        onDismissRequest = { showMoreMenu = false },
+                        containerColor = controlBg,
+                        modifier = Modifier.testTag("menu_header_more_actions")
+                    ) {
+                        val searchActive = isSearchExpanded || searchQuery.isNotEmpty()
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Default.Search,
+                                    contentDescription = null,
+                                    tint = if (searchActive) activeAccent else textPrimary
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = stringResource(R.string.header_action_search),
+                                    color = if (searchActive) activeAccent else textPrimary
+                                )
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                isSearchExpanded = !isSearchExpanded
+                            },
+                            modifier = Modifier
+                                .testTag("button_search_toggle")
+                                .semantics { contentDescription = "Search Schedule" }
+                        )
+
+                        if (showFilterButton) {
+                            val filterActive = selectedEventTypeFilter != null
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.FilterList,
+                                        contentDescription = null,
+                                        tint = if (filterActive) activeAccent else textPrimary
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = if (selectedEventTypeFilter != null) {
+                                            stringResource(R.string.header_action_filter_selected, selectedEventTypeFilter.name)
+                                        } else {
+                                            stringResource(R.string.header_action_filter)
+                                        },
+                                        color = if (filterActive) activeAccent else textPrimary
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showFilterMenu = true
+                                },
+                                modifier = Modifier
+                                    .testTag("button_filter_menu")
+                                    .semantics { contentDescription = "Filter Events" }
+                            )
+                        }
+
+                        if (showTipsButton) {
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Lightbulb,
+                                        contentDescription = null,
+                                        tint = theme.holidayAccent
+                                    )
+                                },
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.header_action_tips),
+                                            color = textPrimary
+                                        )
+                                        if (hasUnreadTips) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(theme.examAccent)
+                                                    .semantics { contentDescription = unreadBadgeDesc }
+                                                    .testTag("tips_menu_unread_dot")
+                                            )
+                                        }
+                                    }
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    onOpenTips()
+                                },
+                                modifier = Modifier
+                                    .testTag(if (isCurrentTab) "button_tips" else "button_tips_inactive")
+                                    .semantics { contentDescription = tipsContentDesc }
+                            )
+                        }
+                    }
+
+                    if (showFilterButton) {
+                        filterDropdownMenu()
+                    }
+                }
+            }
+
+            val titleAndDateColumn: @Composable (Modifier, TextUnit) -> Unit = { colModifier, titleSize ->
+                Column(modifier = colModifier) {
+                    Text(
+                        text = title,
+                        fontSize = titleSize,
+                        fontWeight = FontWeight.Medium,
+                        color = textPrimary,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = if (fitDecision.collapseToOverflow) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(titleTag)
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = displayedSubtitle,
+                        fontSize = 13.sp,
+                        color = textSecondary,
+                        maxLines = if (fitDecision.collapseToOverflow && fitDecision.useCompactDate) 2 else 1,
+                        softWrap = fitDecision.collapseToOverflow && fitDecision.useCompactDate,
+                        overflow = if (fitDecision.collapseToOverflow) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag(subtitleTag)
+                    )
+                }
+            }
+
+            if (fitDecision.collapseToOverflow && fitDecision.stackButtonsBelow) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp)
+                ) {
+                    titleAndDateColumn(Modifier.fillMaxWidth(), fitDecision.titleFontSizeSp.sp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        calendarButton()
+                        settingsButton()
+                        moreOverflowButton()
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    titleAndDateColumn(Modifier.weight(1f), fitDecision.titleFontSizeSp.sp)
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    if (fitDecision.collapseToOverflow) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            calendarButton()
+                            settingsButton()
+                            moreOverflowButton()
+                        }
+                    } else {
+                        // Order: Search, Filter, Calendar, (Tips on Day), Settings (6dp gaps)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RoundActionButton(
+                                icon = Icons.Default.Search,
+                                contentDescription = "Search Schedule",
+                                containerColor = controlBg,
+                                iconTint = if (isSearchExpanded || searchQuery.isNotEmpty()) activeAccent else textPrimary,
+                                onClick = { isSearchExpanded = !isSearchExpanded },
+                                testTag = "button_search_toggle"
+                            )
+
+                            if (showFilterButton) {
+                                Box {
+                                    RoundActionButton(
+                                        icon = Icons.Default.FilterList,
+                                        contentDescription = "Filter Events",
+                                        containerColor = controlBg,
+                                        iconTint = if (selectedEventTypeFilter != null) activeAccent else textPrimary,
+                                        onClick = { showFilterMenu = true },
+                                        testTag = "button_filter_menu"
+                                    )
+                                    filterDropdownMenu()
+                                }
+                            }
+
+                            calendarButton()
+
+                            if (showTipsButton) {
+                                Box(modifier = Modifier.testTag(if (isCurrentTab) "button_tips" else "button_tips_inactive")) {
+                                    RoundActionButton(
+                                        icon = Icons.Default.Lightbulb,
+                                        contentDescription = tipsContentDesc,
+                                        containerColor = controlBg,
+                                        iconTint = theme.holidayAccent,
+                                        onClick = onOpenTips,
+                                        testTag = if (isCurrentTab) "button_tips_inner" else "button_tips_inner_inactive"
+                                    )
+                                    if (hasUnreadTips) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 8.dp, end = 8.dp)
+                                                .size(8.dp)
+                                                .clip(CircleShape)
+                                                .background(theme.examAccent)
+                                        )
+                                    }
+                                }
+                            }
+
+                            settingsButton()
+                        }
+                    }
+                }
             }
         }
 
@@ -363,5 +717,57 @@ private fun RoundActionButton(
                 modifier = Modifier.size(20.dp)
             )
         }
+    }
+}
+
+@Preview(name = "Day Header 320dp", widthDp = 320, showBackground = true)
+@Composable
+private fun ScheduleHeaderNarrow320Preview() {
+    ScheduleHeaderPreviewContent()
+}
+
+@Preview(name = "Day Header 360dp", widthDp = 360, showBackground = true)
+@Composable
+private fun ScheduleHeader360Preview() {
+    ScheduleHeaderPreviewContent()
+}
+
+@Preview(
+    name = "Day Header 360dp Large Font",
+    widthDp = 360,
+    fontScale = 1.5f,
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_NO
+)
+@Composable
+private fun ScheduleHeader360LargeFontPreview() {
+    ScheduleHeaderPreviewContent()
+}
+
+@Preview(name = "Day Header 540dp Wide", widthDp = 540, showBackground = true)
+@Composable
+private fun ScheduleHeaderWide540Preview() {
+    ScheduleHeaderPreviewContent()
+}
+
+@Composable
+private fun ScheduleHeaderPreviewContent() {
+    val sampleDate = LocalDate.of(2026, 12, 29)
+    ClassTrackTheme {
+        ScheduleHeader(
+            subtitle = sampleDate.format(DateTimeFormatter.ofPattern("EEEE, d MMMM")),
+            selectedDate = sampleDate,
+            currentViewMode = CalendarViewMode.DAY,
+            searchQuery = "",
+            onSearchQueryChange = {},
+            selectedEventTypeFilter = null,
+            onSelectEventTypeFilter = {},
+            onSelectDate = {},
+            onSwitchViewMode = {},
+            onOpenSettings = {},
+            showTipsButton = true,
+            hasUnreadTips = true,
+            onOpenTips = {}
+        )
     }
 }

@@ -211,12 +211,12 @@ class AssignmentsTabTest {
             composeRule.onAllNodesWithTag("class_detail_sheet").fetchSemanticsNodes().isEmpty()
         }
 
-        // 2. Switch to Assignments tab via FloatingNavBar -> "+" hidden on Subject list
+        // 2. Switch to Assignments tab via FloatingNavBar -> universal "+" stays available on Subject list
         composeRule.onNodeWithTag("nav_item_assignments").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("assignments_screen_title").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("fab_add_session").assertDoesNotExist()
+        composeRule.onNodeWithTag("fab_add_session").assertIsDisplayed()
         composeRule.onNodeWithTag("button_settings").assertIsDisplayed()
         composeRule.onNodeWithTag("subject_card_gross anatomy").assertIsDisplayed()
         composeRule.onNodeWithTag("subject_card_pathology").assertIsDisplayed()
@@ -232,8 +232,12 @@ class AssignmentsTabTest {
         composeRule.onNodeWithTag("subject_assignment_card_legacy-no-teacher").assertIsDisplayed()
         composeRule.onNodeWithTag("subject_assignment_card_path-done-1").assertDoesNotExist()
 
-        // Tap "+" inside Subject screen -> teacher starts blank -> add new assignment
+        // Tap "+" inside Subject screen -> open universal menu -> Add assignment (subject locked)
         composeRule.onNodeWithTag("fab_add_session").performClick()
+        composeRule.waitUntil(timeoutMillis = 5_000) {
+            composeRule.onAllNodesWithTag("fab_menu_add_assignment").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("fab_menu_add_assignment").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("add_subject_assignment_sheet").fetchSemanticsNodes().isNotEmpty()
         }

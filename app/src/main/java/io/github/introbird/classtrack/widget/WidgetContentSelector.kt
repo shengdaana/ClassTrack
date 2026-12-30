@@ -4,6 +4,8 @@ import io.github.introbird.classtrack.data.model.AcademicHoliday
 import io.github.introbird.classtrack.data.model.AssignmentItem
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.data.model.TimetableEvent
+import io.github.introbird.classtrack.domain.common.AssessmentUrgency
+import io.github.introbird.classtrack.domain.common.AssessmentUrgencyHelper
 import io.github.introbird.classtrack.domain.conflict.ConflictDetector
 import io.github.introbird.classtrack.domain.feed.FaTopicCodec
 import io.github.introbird.classtrack.domain.timetable.NoClassVisibilityHelper
@@ -62,7 +64,10 @@ data class ExamCountdownWidgetData(
     val daysNumberOrWord: String,
     val daysUnitLabel: String?,
     val title: String,
-    val dateTimeLine: String
+    val dateTimeLine: String,
+    val eventId: String? = null,
+    val subject: String = "",
+    val urgency: AssessmentUrgency? = null
 )
 
 object WidgetContentSelector {
@@ -227,6 +232,12 @@ object WidgetContentSelector {
         }
 
         val parsedDate = parseDateOrNull(nextExam.date) ?: today
+        val urgencyInfo = AssessmentUrgencyHelper.classify(
+            eventDateIso = nextExam.date,
+            startTime = nextExam.startTime,
+            endTime = nextExam.endTime,
+            nowDate = today
+        )
         val daysLeft = ChronoUnit.DAYS.between(today, parsedDate).coerceAtLeast(0L)
         val (daysWord, unitLabel) = when (daysLeft) {
             0L -> "Today" to null
@@ -256,7 +267,10 @@ object WidgetContentSelector {
             daysNumberOrWord = daysWord,
             daysUnitLabel = unitLabel,
             title = displayTitle,
-            dateTimeLine = dateTimeLine
+            dateTimeLine = dateTimeLine,
+            eventId = nextExam.id,
+            subject = nextExam.subject,
+            urgency = urgencyInfo?.urgency ?: AssessmentUrgency.SAFE
         )
     }
 

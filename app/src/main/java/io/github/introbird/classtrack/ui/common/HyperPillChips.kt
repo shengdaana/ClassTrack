@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
@@ -33,6 +34,7 @@ fun HyperPillChip(
     selectedContentColor: Color? = null,
     unselectedContainerColor: Color? = null,
     badgeCount: Int = 0,
+    showDot: Boolean = false,
     testTag: String? = null
 ) {
     val theme = LocalAppTheme.current
@@ -62,24 +64,15 @@ fun HyperPillChip(
                 color = if (selected) activeFg else inactiveFg,
                 maxLines = 1
             )
-            if (badgeCount > 0) {
-                val badgeBg = if (selected) activeFg.copy(alpha = 0.2f) else theme.examAccent
-                val badgeFg = if (selected) activeFg else theme.onCategoryAccent
+            if (showDot || badgeCount > 0) {
+                val dotColor = if (selected) activeFg else theme.examAccent
                 Box(
                     modifier = Modifier
+                        .size(7.dp)
                         .clip(CircleShape)
-                        .background(badgeBg)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (badgeCount > 99) "99+" else badgeCount.toString(),
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = badgeFg,
-                        maxLines = 1
-                    )
-                }
+                        .background(dotColor)
+                        .then(if (testTag != null) Modifier.testTag("${testTag}_dot") else Modifier)
+                )
             }
         }
     }
@@ -97,6 +90,7 @@ fun <T> HyperPillChips(
     selectedContentColor: Color? = null,
     unselectedContainerColor: Color? = null,
     badgeFor: ((T) -> Int)? = null,
+    dotFor: ((T) -> Boolean)? = null,
     tagFor: ((T) -> String)? = null
 ) {
     val rowModifier = modifier
@@ -117,6 +111,7 @@ fun <T> HyperPillChips(
                 selectedContentColor = selectedContentColor,
                 unselectedContainerColor = unselectedContainerColor,
                 badgeCount = badgeFor?.invoke(item) ?: 0,
+                showDot = dotFor?.invoke(item) ?: false,
                 testTag = tagFor?.invoke(item)
             )
         }

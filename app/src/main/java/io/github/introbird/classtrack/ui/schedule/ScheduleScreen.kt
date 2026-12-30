@@ -1,7 +1,14 @@
 package io.github.introbird.classtrack.ui.schedule
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -39,7 +46,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import io.github.introbird.classtrack.R
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.domain.feed.AssignmentFeedParser
 import io.github.introbird.classtrack.domain.feed.CompositeScheduleEngine
@@ -52,6 +61,7 @@ import io.github.introbird.classtrack.ui.assignments.AssignmentsScreen
 import io.github.introbird.classtrack.ui.common.FloatingNavBar
 import io.github.introbird.classtrack.ui.common.HyperDialog
 import io.github.introbird.classtrack.ui.common.MainNavTab
+import io.github.introbird.classtrack.ui.common.UniversalAddFabMenu
 import io.github.introbird.classtrack.ui.holidays.HolidayManagementSheet
 import io.github.introbird.classtrack.ui.onboarding.FirstSetupProgressScreen
 import io.github.introbird.classtrack.ui.onboarding.OnboardingScreen
@@ -59,12 +69,18 @@ import io.github.introbird.classtrack.ui.schedule.components.AssessmentCard
 import io.github.introbird.classtrack.ui.schedule.components.ClassDetailSheet
 import io.github.introbird.classtrack.ui.schedule.components.EditScopeSheet
 import io.github.introbird.classtrack.ui.schedule.components.SyllabusDialog
+import io.github.introbird.classtrack.domain.tips.TipActionTarget
+import io.github.introbird.classtrack.ui.settings.AddDetailsWithAiScreen
 import io.github.introbird.classtrack.ui.settings.FeedChangePreviewSheet
 import io.github.introbird.classtrack.ui.settings.FeedSetupGuideSheet
 import io.github.introbird.classtrack.ui.settings.SettingsScreen
+import io.github.introbird.classtrack.ui.settings.SetupLinkConfirmDialog
 import io.github.introbird.classtrack.ui.settings.ThemesScreen
 import io.github.introbird.classtrack.ui.settings.YearAndBatchPickerSheet
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
+import io.github.introbird.classtrack.ui.tips.TipsScreen
+import io.github.introbird.classtrack.ui.tips.WhatsNewDialog
+import java.time.LocalDate
 
 private fun CalendarViewMode.toPagerIndexOrNull(): Int? = when (this) {
     CalendarViewMode.DAY -> 0
@@ -100,12 +116,24 @@ fun ScheduleScreen(
     val pendingAssignmentCounts by viewModel.pendingAssignmentCounts.collectAsStateWithLifecycle()
     val dueTodayAssignmentsCount by viewModel.dueTodayAssignmentsCount.collectAsStateWithLifecycle()
     val allPersonalReminders by viewModel.allPersonalReminders.collectAsStateWithLifecycle()
+    val importedEventDetails by viewModel.importedEventDetails.collectAsStateWithLifecycle()
+    val showTipBannerToday = remember(uiState.showTipOfTheDay, uiState.tipOfTheDayDismissedDate) {
+        uiState.showTipOfTheDay && uiState.tipOfTheDayDismissedDate != LocalDate.now().toString()
+    }
     val pinnedAnnouncements = remember(uiState.announcements) {
         uiState.announcements.filter { it.isPinned }
     }
 
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.recordAlertsPermissionResult(granted)
+        if (granted) {
+            viewModel.showNotice(context.getString(R.string.assessment_alerts_turned_on))
+        }
+    }
     val animationsEnabled = remember(context) {
         try {
             Settings.Global.getFloat(
@@ -260,7 +288,9 @@ fun ScheduleScreen(
         enabled = uiState.viewMode != CalendarViewMode.DAY &&
             !(uiState.viewMode == CalendarViewMode.ASSIGNMENTS && uiState.selectedAssignmentSubjectKey != null) &&
             !uiState.isSettingsOpen &&
-            !uiState.isThemesScreenOpen
+            !uiState.isThemesScreenOpen &&
+            !uiState.isAddDetailsWithAiOpen &&
+            !uiState.isTipsScreenOpen
     ) {
         viewModel.setViewMode(CalendarViewMode.DAY)
     }
@@ -271,6 +301,19 @@ fun ScheduleScreen(
         pagerIndexToViewMode(pagerState.targetPage)
     } else {
         uiState.viewMode
+    }
+    var isAddMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(
+        uiState.isSettingsOpen,
+        uiState.isThemesScreenOpen,
+        uiState.isAddDetailsWithAiOpen,
+        uiState.isTipsScreenOpen,
+        uiState.viewMode
+    ) {
+        if (uiState.isSettingsOpen || uiState.isThemesScreenOpen || uiState.isAddDetailsWithAiOpen || uiState.isTipsScreenOpen) {
+            isAddMenuExpanded = false
+        }
     }
 
     Scaffold(
@@ -292,7 +335,7 @@ fun ScheduleScreen(
             }
         },
         bottomBar = {
-            if (!uiState.isSettingsOpen && !uiState.isThemesScreenOpen) {
+            if (!uiState.isSettingsOpen && !uiState.isThemesScreenOpen && !uiState.isAddDetailsWithAiOpen && !uiState.isTipsScreenOpen) {
                 // Gradient scrim behind FloatingNavBar so scrolled cards fade cleanly behind pill & "+" gaps
                 val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
                 Box(
@@ -318,18 +361,16 @@ fun ScheduleScreen(
                         CalendarViewMode.ASSIGNMENTS -> MainNavTab.ASSIGNMENTS
                         else -> MainNavTab.SCHEDULE
                     }
-                    val showAddButton = when (activeNavMode) {
-                        CalendarViewMode.ASSIGNMENTS -> uiState.selectedAssignmentSubjectKey != null
-                        CalendarViewMode.EVENTS -> uiState.plannerTabMode != PlannerTabMode.ANNOUNCEMENTS
-                        else -> true
-                    }
+                    val showAddButton = true
 
                     FloatingNavBar(
                         selectedTab = currentNavTab,
                         showAddButton = showAddButton,
+                        isAddMenuExpanded = isAddMenuExpanded,
                         plannerBadgeCount = uiState.unreadAnnouncementCount,
                         animationsEnabled = animationsEnabled,
                         onTabSelected = { tab ->
+                            isAddMenuExpanded = false
                             when (tab) {
                                 MainNavTab.SCHEDULE -> {
                                     if (uiState.viewMode == CalendarViewMode.EVENTS || uiState.viewMode == CalendarViewMode.ASSIGNMENTS) {
@@ -341,17 +382,7 @@ fun ScheduleScreen(
                             }
                         },
                         onAddClick = {
-                            when (uiState.viewMode) {
-                                CalendarViewMode.EVENTS -> {
-                                    if (uiState.plannerTabMode == PlannerTabMode.ASSESSMENTS) {
-                                        viewModel.openAddAssessmentEvent()
-                                    } else {
-                                        viewModel.openAddPersonalEvent()
-                                    }
-                                }
-                                CalendarViewMode.ASSIGNMENTS -> viewModel.openAddSubjectAssignment()
-                                else -> viewModel.openAddEvent()
-                            }
+                            isAddMenuExpanded = !isAddMenuExpanded
                         }
                     )
                 }
@@ -362,9 +393,71 @@ fun ScheduleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .background(screenBackground)
-                .padding(bottom = if (uiState.isSettingsOpen || uiState.isThemesScreenOpen) innerPadding.calculateBottomPadding() else 0.dp)
+                .padding(
+                    bottom = if (uiState.isSettingsOpen || uiState.isThemesScreenOpen || uiState.isAddDetailsWithAiOpen || uiState.isTipsScreenOpen) {
+                        innerPadding.calculateBottomPadding()
+                    } else {
+                        0.dp
+                    }
+                )
         ) {
-            if (uiState.isThemesScreenOpen) {
+            if (uiState.isTipsScreenOpen) {
+                TipsScreen(
+                    animationsEnabled = animationsEnabled,
+                    onTipAction = { target ->
+                        when (target) {
+                            TipActionTarget.APPEARANCE_SETTINGS -> {
+                                viewModel.closeTipsScreen()
+                                viewModel.openSettingsToSection("appearance")
+                            }
+                            TipActionTarget.NOTIFICATIONS_SETTINGS -> {
+                                viewModel.closeTipsScreen()
+                                viewModel.openSettingsToSection("notifications")
+                            }
+                            TipActionTarget.MY_TIMETABLE_SETTINGS -> {
+                                viewModel.closeTipsScreen()
+                                viewModel.openSettingsToSection("my_timetable")
+                            }
+                            TipActionTarget.ADD_DETAILS_WITH_AI -> {
+                                viewModel.closeTipsScreen()
+                                viewModel.openAddDetailsWithAi()
+                            }
+                            TipActionTarget.UPDATES_SETTINGS -> {
+                                viewModel.closeTipsScreen()
+                                viewModel.openSettingsToSection("updates")
+                            }
+                            TipActionTarget.ASSIGNMENTS_TAB -> {
+                                viewModel.closeTipsScreen()
+                                viewModel.setViewMode(CalendarViewMode.ASSIGNMENTS)
+                            }
+                            TipActionTarget.APP_INFO_BACKGROUND -> {
+                                try {
+                                    val intent = Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        Uri.fromParts("package", context.packageName, null)
+                                    )
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    viewModel.showNotice(context.getString(R.string.tips_app_info_error))
+                                }
+                            }
+                            TipActionTarget.MONTH_POSTINGS_HELP,
+                            TipActionTarget.NONE -> viewModel.closeTipsScreen()
+                        }
+                    },
+                    onNavigateBack = { viewModel.closeTipsScreen() }
+                )
+            } else if (uiState.isAddDetailsWithAiOpen) {
+                AddDetailsWithAiScreen(
+                    savedDetails = importedEventDetails,
+                    lastImportReport = uiState.lastDetailsImportReport,
+                    onImportCsv = { csv -> viewModel.importDetailsCsv(csv) },
+                    onClearAll = { viewModel.clearAllImportedDetails() },
+                    onClearSubject = { normalized -> viewModel.clearImportedDetailsForSubject(normalized) },
+                    onNotice = { msg -> viewModel.showNotice(msg) },
+                    onNavigateBack = { viewModel.closeAddDetailsWithAi() }
+                )
+            } else if (uiState.isThemesScreenOpen) {
                 ThemesScreen(
                     appearanceMode = uiState.appearanceMode,
                     selectedLightTheme = uiState.lightThemeId,
@@ -438,7 +531,9 @@ fun ScheduleScreen(
                     onToggleCancelEvent = { event -> viewModel.toggleSoftCancelEvent(event) },
                     onDeleteEvent = { event -> viewModel.deleteEvent(event) },
                     isRefreshing = uiState.isPullRefreshing,
-                    onRefresh = { viewModel.refreshFromPull() }
+                    onRefresh = { viewModel.refreshFromPull() },
+                    showPostingsOverlay = uiState.showMonthPostings,
+                    onToggleShowPostingsOverlay = { viewModel.toggleShowMonthPostings() }
                 )
             } else {
                 val allowPagerSwipe = !(pagerState.currentPage == 1 && uiState.selectedAssignmentSubjectKey != null)
@@ -481,7 +576,22 @@ fun ScheduleScreen(
                                 onRefresh = { viewModel.refreshFromPull() },
                                 enableEventEffects = uiState.enableEventEffects,
                                 onViewSyllabus = { event -> viewModel.openSyllabusDialog(event) },
-                                isCurrentTab = activeNavMode == CalendarViewMode.DAY
+                                isCurrentTab = activeNavMode == CalendarViewMode.DAY,
+                                availableUpdateVersion = uiState.latestAvailableVersion?.takeIf {
+                                    uiState.tellMeAboutNewVersions && it != uiState.dismissedUpdateVersion
+                                },
+                                onOpenUpdateReleasePage = {
+                                    val url = uiState.latestReleaseUrl
+                                        ?: io.github.introbird.classtrack.domain.update.GitHubReleaseChecker.RELEASES_FALLBACK_URL
+                                    io.github.introbird.classtrack.ui.common.ExternalLinkOpener.openWebLink(
+                                        context = context,
+                                        rawUrl = url,
+                                        onNotice = { msg -> viewModel.showNotice(msg) }
+                                    )
+                                },
+                                onDismissUpdateBanner = { viewModel.dismissUpdateBanner() },
+                                hasUnreadTips = uiState.hasUnreadTips,
+                                onOpenTips = { viewModel.openTipsScreen() }
                             )
                         }
                         1 -> {
@@ -510,7 +620,10 @@ fun ScheduleScreen(
                                 isRefreshing = uiState.isPullRefreshing,
                                 onRefresh = { viewModel.refreshFromPull() },
                                 onOpenSettings = { viewModel.openSettings() },
-                                isCurrentTab = activeNavMode == CalendarViewMode.ASSIGNMENTS
+                                isCurrentTab = activeNavMode == CalendarViewMode.ASSIGNMENTS,
+                                showTipOfTheDay = showTipBannerToday,
+                                onOpenTips = { viewModel.openTipsScreen() },
+                                onDismissTipOfTheDay = { viewModel.dismissTipOfTheDayToday() }
                             )
                         }
                         else -> {
@@ -520,7 +633,10 @@ fun ScheduleScreen(
                                 readAnnouncementIds = uiState.readAnnouncementIds,
                                 unreadAnnouncementCount = uiState.unreadAnnouncementCount,
                                 onMarkAnnouncementRead = { id -> viewModel.markAnnouncementRead(id) },
+                                onMarkAnnouncementsRead = { ids -> viewModel.markAnnouncementsRead(ids) },
                                 onShowNotice = { msg -> viewModel.showNotice(msg) },
+                                initialExpandedAnnouncementId = uiState.pendingAnnouncementIdToOpen,
+                                onClearExpandedAnnouncementId = { viewModel.clearPendingAnnouncementIdToOpen() },
                                 plannerMode = uiState.plannerTabMode,
                                 onSelectPlannerMode = { viewModel.setPlannerTabMode(it) },
                                 selectedDate = uiState.selectedDate,
@@ -541,11 +657,24 @@ fun ScheduleScreen(
                                 onReminderClick = { reminder -> viewModel.openEditPersonalReminder(reminder) },
                                 onToggleReminderDone = { reminder -> viewModel.togglePersonalReminderDone(reminder) },
                                 onDeleteReminder = { reminder -> viewModel.deletePersonalReminder(reminder) },
-                                isCurrentTab = activeNavMode == CalendarViewMode.EVENTS
+                                isCurrentTab = activeNavMode == CalendarViewMode.EVENTS,
+                                showTipOfTheDay = showTipBannerToday,
+                                onOpenTips = { viewModel.openTipsScreen() },
+                                onDismissTipOfTheDay = { viewModel.dismissTipOfTheDayToday() }
                             )
                         }
                     }
                 }
+            }
+            if (!uiState.isSettingsOpen && !uiState.isThemesScreenOpen && !uiState.isAddDetailsWithAiOpen && !uiState.isTipsScreenOpen) {
+                UniversalAddFabMenu(
+                    expanded = isAddMenuExpanded,
+                    animationsEnabled = animationsEnabled,
+                    onDismiss = { isAddMenuExpanded = false },
+                    onAddAssignment = { viewModel.openAddSubjectAssignment() },
+                    onAddReminder = { viewModel.openAddPersonalEvent() },
+                    onAddClass = { viewModel.openAddEvent() }
+                )
             }
         }
     }
@@ -561,7 +690,20 @@ fun ScheduleScreen(
                     viewModel.setAssessmentReminderEnabled(detailEvent.id, enabled)
                 },
                 onDismiss = { viewModel.closeClassDetail() },
-                onOpenNotificationSettings = { viewModel.openSettingsToSection("notifications") }
+                onOpenNotificationSettings = { viewModel.openSettingsToSection("notifications") },
+                onEnableMasterAssessments = {
+                    viewModel.enableAssessmentAlertsFromCard(detailEvent.id)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.showNotice(context.getString(R.string.assessment_alerts_turned_on))
+                    }
+                }
             )
         } else {
             val isSyntheticOverlay = CompositeScheduleEngine.isOverlayEvent(detailEvent)
@@ -609,21 +751,33 @@ fun ScheduleScreen(
         )
     }
 
-    // Add Assignment BottomSheet from Subject screen "+"
-    if (uiState.isAddSubjectAssignmentOpen && uiState.selectedAssignmentSubjectKey != null) {
-        val subjectTitle = uiState.selectedAssignmentSubjectName
-            ?: assignmentSubjects.find { it.subjectKey == uiState.selectedAssignmentSubjectKey }?.displaySubject
-            ?: uiState.selectedAssignmentSubjectKey!!
+    // Add Assignment Floating Card from universal "+" menu or Subject screen
+    if (uiState.isAddSubjectAssignmentOpen) {
+        val availableSubjects = remember(allEvents, assignmentSubjects) {
+            buildList {
+                assignmentSubjects.forEach { add(it.displaySubject) }
+                allEvents.forEach { ev ->
+                    val s = ev.subject.trim()
+                    if (s.isNotEmpty() && !s.endsWith("Posting", ignoreCase = true)) {
+                        add(s)
+                    }
+                }
+            }.distinctBy { it.lowercase() }.sortedBy { it.lowercase() }
+        }
         AddSubjectAssignmentSheet(
-            subjectName = subjectTitle,
+            subjectName = uiState.addAssignmentInitialSubject,
+            availableSubjects = availableSubjects,
+            isSubjectLocked = uiState.isAddAssignmentSubjectLocked,
+            animationsEnabled = animationsEnabled,
             onDismiss = { viewModel.closeAddSubjectAssignment() },
-            onAdd = { text, dateIso, teacher, deadline ->
+            onAdd = { subject, text, dateIso, teacher, deadline, remindEveningBefore ->
                 viewModel.addAssignment(
-                    subject = subjectTitle,
+                    subject = subject,
                     date = dateIso,
                     text = text,
                     teacher = teacher,
-                    deadline = deadline
+                    deadline = deadline,
+                    remindEveningBefore = remindEveningBefore
                 )
             }
         )
@@ -796,5 +950,36 @@ fun ScheduleScreen(
             onConfirmUpdate = { viewModel.confirmPendingFeedUpdate() },
             onDismiss = { viewModel.dismissPendingFeedUpdate() }
         )
+    }
+
+    // Friendly Alerts Onboarding Dialog (Stage 8a)
+    if (uiState.showFriendlyAlertsOnboarding) {
+        io.github.introbird.classtrack.ui.onboarding.FriendlyAlertsDialog(
+            onAllowAlerts = {
+                viewModel.applyRecommendedAlertDefaults()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            },
+            onNotNow = { viewModel.declineFriendlyAlertsOnboarding() }
+        )
+    }
+
+    // One-tap Setup Link Confirmation Dialog (Stage 9a)
+    uiState.pendingSetupLink?.let { link ->
+        SetupLinkConfirmDialog(
+            host = link.host,
+            fullUrl = link.manifestUrl,
+            onConfirmAdd = { viewModel.confirmSetupLink() },
+            onCancel = { viewModel.dismissSetupLink() }
+        )
+    }
+
+    // One-time What's New Modal Dialog (Stage 9h)
+    if (uiState.showWhatsNewDialog) {
+        WhatsNewDialog(onDismiss = { viewModel.dismissWhatsNewDialog() })
     }
 }
