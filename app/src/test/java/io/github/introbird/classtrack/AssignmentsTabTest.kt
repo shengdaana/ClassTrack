@@ -48,7 +48,9 @@ class AssignmentsTabTest {
     val composeRule = createComposeRule()
 
     private fun onEditableField(tag: String) =
-        composeRule.onNode(hasSetTextAction() and hasAnyAncestor(hasTestTag(tag)))
+        composeRule.onNode(
+            hasSetTextAction() and (hasTestTag(tag) or hasAnyAncestor(hasTestTag(tag)))
+        )
 
     private fun waitForCondition(timeoutMs: Long = 5_000, condition: () -> Boolean) {
         val deadline = System.currentTimeMillis() + timeoutMs
@@ -198,8 +200,8 @@ class AssignmentsTabTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("class_detail_sheet").fetchSemanticsNodes().isNotEmpty()
         }
-        onEditableField("input_add_assignment").performTextInput("Draw brachial plexus")
-        composeRule.onNodeWithTag("button_add_assignment").performClick()
+        onEditableField("input_add_assignment").performScrollTo().performTextInput("Draw brachial plexus")
+        composeRule.onNodeWithTag("button_add_assignment").performScrollTo().performClick()
         waitForCondition { vm.allAssignments.value.any { it.text == "Draw brachial plexus" } }
         val created = vm.allAssignments.value.first { it.text == "Draw brachial plexus" }
         assertEquals("Prof. R. Sengupta", created.teacher)
@@ -229,7 +231,11 @@ class AssignmentsTabTest {
         assertEquals(AssignmentFilter.PENDING, vm.uiState.value.assignmentFilter)
         composeRule.onNodeWithTag("button_settings").assertIsDisplayed()
         composeRule.onNodeWithTag("fab_add_session").assertIsDisplayed()
-        composeRule.onNodeWithTag("subject_assignment_card_legacy-no-teacher").assertIsDisplayed()
+        if (composeRule.onAllNodesWithTag("toggle_previous_assignments").fetchSemanticsNodes().isNotEmpty()) {
+            composeRule.onNodeWithTag("toggle_previous_assignments").performScrollTo().performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.onNodeWithTag("subject_assignment_card_legacy-no-teacher").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("subject_assignment_card_path-done-1").assertDoesNotExist()
 
         // Tap "+" inside Subject screen -> open universal menu -> Add assignment (subject locked)
@@ -241,7 +247,7 @@ class AssignmentsTabTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("add_subject_assignment_sheet").fetchSemanticsNodes().isNotEmpty()
         }
-        onEditableField("input_new_assignment_text").performTextInput("Stain hematology smear")
+        onEditableField("input_new_assignment_text").performScrollTo().performTextInput("Stain hematology smear")
         composeRule.onNodeWithTag("button_save_new_assignment").performScrollTo().performClick()
         waitForCondition { vm.allAssignments.value.any { it.text == "Stain hematology smear" } }
         val manualCreated = vm.allAssignments.value.first { it.text == "Stain hematology smear" }
@@ -253,8 +259,8 @@ class AssignmentsTabTest {
         composeRule.waitUntil(timeoutMillis = 5_000) {
             composeRule.onAllNodesWithTag("subject_assignment_card_path-done-1").fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithText("Tue, 3 Nov 2026").assertIsDisplayed()
-        composeRule.onNodeWithText("Sun, 1 Nov 2026").assertIsDisplayed()
+        composeRule.onNodeWithText("Tue, 3 Nov 2026").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sun, 1 Nov 2026").performScrollTo().assertIsDisplayed()
 
         // 4. Tap legacy assignment -> opens View mode -> tap Edit pencil -> edit text & teacher, clear deadline, Save
         composeRule.onNodeWithTag("subject_assignment_card_legacy-no-teacher").performClick()

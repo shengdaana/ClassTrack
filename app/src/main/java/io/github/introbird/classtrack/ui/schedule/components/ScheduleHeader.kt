@@ -32,6 +32,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
@@ -149,6 +150,7 @@ fun ScheduleHeader(
     val context = LocalContext.current
     val density = LocalDensity.current
     val textMeasurer = rememberTextMeasurer()
+    val baseTextStyle = LocalTextStyle.current
 
     val controlBg = theme.surfaceBg
     val textPrimary = theme.textPrimary
@@ -219,27 +221,38 @@ fun ScheduleHeader(
                 val expandedButtonsWidthPx = with(density) { expandedButtonsWidth.toPx() }
                 val collapsedButtonsWidthPx = with(density) { collapsedButtonsWidth.toPx() }
                 val columnSpacerPx = with(density) { 8.dp.toPx() }
-                val safetyPx = with(density) { 2.dp.toPx() }
+                val safetyPx = with(density) { 4.dp.toPx() }
 
-                val candidateSizes = listOf(27f, 24f, 22f, 20f, 18f)
-                val titleWidths = remember(title, density, candidateSizes) {
+                val candidateSizes = listOf(27f, 24f, 22f, 20f, 18f, 16f, 14f)
+                val titleWidths = remember(title, density, baseTextStyle, candidateSizes) {
                     candidateSizes.map { sizeSp ->
-                        val widthPx = textMeasurer.measure(
+                        val measuredPx = textMeasurer.measure(
                             text = title,
-                            style = TextStyle(fontSize = sizeSp.sp, fontWeight = FontWeight.Medium),
+                            style = baseTextStyle.merge(
+                                TextStyle(
+                                    fontSize = sizeSp.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    letterSpacing = 0.sp
+                                )
+                            ),
                             softWrap = false,
                             maxLines = 1
                         ).size.width.toFloat()
-                        sizeSp to widthPx
+                        val minGlyphFloorPx = title.length * sizeSp * 0.48f * density.fontScale * density.density
+                        sizeSp to maxOf(measuredPx, minGlyphFloorPx)
                     }
                 }
-                val fullDateWidthPx = remember(subtitle, density) {
-                    textMeasurer.measure(
+                val fullDateWidthPx = remember(subtitle, density, baseTextStyle) {
+                    val measuredPx = textMeasurer.measure(
                         text = subtitle,
-                        style = TextStyle(fontSize = 13.sp),
+                        style = baseTextStyle.merge(
+                            TextStyle(fontSize = 13.sp, letterSpacing = 0.sp)
+                        ),
                         softWrap = false,
                         maxLines = 1
                     ).size.width.toFloat()
+                    val minGlyphFloorPx = subtitle.length * 13f * 0.48f * density.fontScale * density.density
+                    maxOf(measuredPx, minGlyphFloorPx)
                 }
 
                 computeDayHeaderFitDecision(
@@ -512,23 +525,37 @@ fun ScheduleHeader(
                 Column(modifier = colModifier) {
                     Text(
                         text = title,
-                        fontSize = titleSize,
-                        fontWeight = FontWeight.Medium,
-                        color = textPrimary,
+                        style = baseTextStyle.merge(
+                            TextStyle(
+                                fontSize = titleSize,
+                                fontWeight = FontWeight.Medium,
+                                letterSpacing = 0.sp,
+                                color = textPrimary
+                            )
+                        ),
                         maxLines = 1,
-                        softWrap = false,
+                        softWrap = true,
                         overflow = if (fitDecision.collapseToOverflow) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag(titleTag)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(titleTag)
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = displayedSubtitle,
-                        fontSize = 13.sp,
-                        color = textSecondary,
+                        style = baseTextStyle.merge(
+                            TextStyle(
+                                fontSize = 13.sp,
+                                letterSpacing = 0.sp,
+                                color = textSecondary
+                            )
+                        ),
                         maxLines = if (fitDecision.collapseToOverflow && fitDecision.useCompactDate) 2 else 1,
-                        softWrap = fitDecision.collapseToOverflow && fitDecision.useCompactDate,
+                        softWrap = true,
                         overflow = if (fitDecision.collapseToOverflow) TextOverflow.Clip else TextOverflow.Ellipsis,
-                        modifier = Modifier.testTag(subtitleTag)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag(subtitleTag)
                     )
                 }
             }

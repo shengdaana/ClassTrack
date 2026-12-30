@@ -433,7 +433,9 @@ class MonthAssignmentsAndClearDoneUiTest {
         composeRule.onNodeWithTag("planner_fa_badge_fa-ui-1", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("FA-1 Theory").assertIsDisplayed()
         composeRule.onNodeWithText("Cell Injury & Neoplasia").assertDoesNotExist()
-        composeRule.onNodeWithText("in 4 days", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("assessment_urgency_block_fa-ui-1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("4").assertIsDisplayed()
+        composeRule.onNodeWithText("days").assertIsDisplayed()
 
         composeRule.onNodeWithTag("btn_view_syllabus_fa-ui-1").performClick()
         composeRule.waitForIdle()

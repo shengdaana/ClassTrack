@@ -186,7 +186,7 @@ class FeedDownloader(
 
                 if (looksLikeHtmlResponse(cleanText, contentType)) {
                     return FeedDownloadResult.Failure(
-                        reason = FeedFailureReasonFormatter.REASON_NOT_A_CSV,
+                        reason = "Received a web page instead of a CSV.",
                         metadata = meta
                     )
                 }

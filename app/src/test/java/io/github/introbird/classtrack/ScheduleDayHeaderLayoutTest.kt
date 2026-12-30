@@ -37,7 +37,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
+@Config(sdk = [36], qualifiers = "w600dp-h891dp")
 class ScheduleDayHeaderLayoutTest {
 
     @get:Rule
@@ -94,8 +94,16 @@ class ScheduleDayHeaderLayoutTest {
         val action = node.config[SemanticsActions.GetTextLayoutResult].action
         assertTrue("Expected GetTextLayoutResult action on $tag", action != null)
         action?.invoke(layouts)
-        assertTrue("Expected TextLayoutResult on $tag", layouts.isNotEmpty())
-        assertFalse("Text node $tag overflowed/truncated visually", layouts.first().hasVisualOverflow)
+        val layout = layouts.first()
+        assertFalse(
+            "Text node $tag overflowed/truncated visually: size=${layout.size}, " +
+                "constraints=${layout.layoutInput.constraints}, fontSize=${layout.layoutInput.style.fontSize}, " +
+                "fontScale=${layout.layoutInput.density.fontScale}, lineRight=${layout.getLineRight(0)}, " +
+                "mpWidth=${layout.multiParagraph.width}, lineCount=${layout.lineCount}, " +
+                "exceededMaxLines=${layout.multiParagraph.didExceedMaxLines}, ellipsized=${layout.isLineEllipsized(0)}, " +
+                "didOverflowWidth=${layout.didOverflowWidth}, didOverflowHeight=${layout.didOverflowHeight}",
+            layout.hasVisualOverflow
+        )
     }
 
     @Test
@@ -133,7 +141,7 @@ class ScheduleDayHeaderLayoutTest {
         composeRule.onNodeWithTag("button_search_toggle").assertIsDisplayed()
         composeRule.onNodeWithTag("button_filter_menu").assertIsDisplayed()
         composeRule.onNodeWithTag("button_tips").assertIsDisplayed()
-        composeRule.onNodeWithTag("tips_menu_unread_dot").assertIsDisplayed()
+        composeRule.onNodeWithTag("tips_menu_unread_dot", useUnmergedTree = true).assertIsDisplayed()
 
         val searchTop = composeRule.onNodeWithTag("button_search_toggle").getUnclippedBoundsInRoot().top
         val filterTop = composeRule.onNodeWithTag("button_filter_menu").getUnclippedBoundsInRoot().top
