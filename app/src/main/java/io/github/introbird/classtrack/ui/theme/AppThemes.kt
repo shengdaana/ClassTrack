@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.data.model.TimetableEvent
+import io.github.introbird.classtrack.domain.common.AssessmentUrgency
 import kotlin.math.abs
 
 enum class AppThemeId(
@@ -110,6 +111,12 @@ data class AgendaCircleColors(
 )
 
 @Immutable
+data class AssessmentUrgencyBadgeColors(
+    val backgroundColor: Color,
+    val foregroundColor: Color
+)
+
+@Immutable
 data class AppThemeSpec(
     val id: AppThemeId,
     val isDark: Boolean,
@@ -171,6 +178,14 @@ data class AppThemeSpec(
     val urgencySoonFg: Color = dueSoonFg,
     val urgencyUrgentBg: Color = overdueBg,
     val urgencyUrgentFg: Color = overdueFg,
+    val assessmentBadgeSafeBg: Color,
+    val assessmentBadgeSafeFg: Color,
+    val assessmentBadgeSoonBg: Color,
+    val assessmentBadgeSoonFg: Color,
+    val assessmentBadgeUrgentBg: Color,
+    val assessmentBadgeUrgentFg: Color,
+    val assessmentBadgePastBg: Color,
+    val assessmentBadgePastFg: Color,
     val subjectPalette: List<ThemeEventPair>,
     val faPalette: List<ThemeEventPair> = subjectPalette,
     val explicitColorPairs: Map<Int, ThemeEventPair> = emptyMap(),
@@ -291,6 +306,90 @@ data class AppThemeSpec(
                 }
             }
         }
+    }
+
+    fun assessmentBadgeColors(urgency: AssessmentUrgency?): AssessmentUrgencyBadgeColors {
+        return when (urgency) {
+            AssessmentUrgency.SAFE -> AssessmentUrgencyBadgeColors(assessmentBadgeSafeBg, assessmentBadgeSafeFg)
+            AssessmentUrgency.SOON -> AssessmentUrgencyBadgeColors(assessmentBadgeSoonBg, assessmentBadgeSoonFg)
+            AssessmentUrgency.URGENT -> AssessmentUrgencyBadgeColors(assessmentBadgeUrgentBg, assessmentBadgeUrgentFg)
+            AssessmentUrgency.PAST, null -> AssessmentUrgencyBadgeColors(assessmentBadgePastBg, assessmentBadgePastFg)
+        }
+    }
+
+    fun assessmentCardStyleFor(event: TimetableEvent): ResolvedEventStyle {
+        val isPosting = AppThemes.isPostingEvent(event)
+        val hex = event.color?.trim()
+        val parsedHex = if (!hex.isNullOrBlank() && hex.matches(Regex("^#[0-9a-fA-F]{6}$"))) {
+            parseHexColorOrNull(hex)
+        } else {
+            null
+        }
+        val subjectBase = parsedHex
+            ?: AppThemes.knownBaseColorForSubject(event.subject)
+            ?: event.subject.trim().takeIf { it.isNotEmpty() }?.let { cleanSubject ->
+                val idx = AppThemes.stableSubjectPaletteIndex(
+                    cleanSubject,
+                    AppThemes.CLASSIC_SUBJECT_BASES.size
+                )
+                AppThemes.CLASSIC_SUBJECT_BASES[idx]
+            }
+            ?: examAccent
+
+        val cardBg = if (isDark) {
+            lerp(surfaceBg, subjectBase, 0.18f)
+        } else {
+            val lightTintFactor = if (id == AppThemeId.CITRUS_POP) 0.18f else 0.16f
+            lerp(surfaceBg, subjectBase, lightTintFactor)
+        }
+
+        val title = if (isDark) {
+            AppThemes.accessibleLightShade(
+                base = subjectBase,
+                background = cardBg,
+                lightTarget = lightTextTarget,
+                startFactor = 0.62f
+            )
+        } else {
+            AppThemes.accessibleDarkShade(
+                base = subjectBase,
+                background = cardBg,
+                darkTarget = darkTextFallback,
+                startFactor = 0.45f
+            )
+        }
+
+        val rawSecondary = lerp(title, secondaryBlendTarget, 0.22f)
+        val secondary = if (AppThemes.contrastRatio(rawSecondary, cardBg) >= 4.5) {
+            rawSecondary
+        } else if (isDark) {
+            AppThemes.accessibleLightShade(
+                base = rawSecondary,
+                background = cardBg,
+                lightTarget = lightTextTarget,
+                startFactor = 0.35f
+            )
+        } else {
+            AppThemes.accessibleDarkShade(
+                base = rawSecondary,
+                background = cardBg,
+                darkTarget = darkTextFallback,
+                startFactor = 0.25f
+            )
+        }
+
+        val indicator = if (isDark) lerp(title, lightTextTarget, 0.15f) else title
+        val track = if (isDark) subjectBase.copy(alpha = 0.22f) else subjectBase.copy(alpha = 0.16f)
+
+        return ResolvedEventStyle(
+            baseColor = subjectBase,
+            containerColor = cardBg,
+            titleColor = title,
+            secondaryTextColor = secondary,
+            progressIndicatorColor = indicator,
+            progressTrackColor = track,
+            isPosting = isPosting
+        )
     }
 
     private fun resolveThemePair(baseColor: Color): ThemeEventPair {
@@ -562,6 +661,10 @@ object AppThemes {
     private val ClassicLightOnErrorContainer = Color(0xFFB71C1C)
     private val ClassicLightInversePrimary = Color(0xFF64B5F6)
     private val ClassicLightDueSoonFg = Color(0xFF9A4D00)
+    private val ClassicLightUrgencySafeBg = Color(0xFF1B6B31)
+    private val ClassicLightUrgencySoonBg = Color(0xFFB34E00)
+    private val ClassicLightUrgencyUrgentBg = Color(0xFFC62828)
+    private val ClassicLightUrgencyPastBg = Color(0xFF4E535E)
 
     private val ClassicDarkBg = Color(0xFF0F0F11)
     private val ClassicDarkControl = Color(0xFF1E1E21)
@@ -574,6 +677,14 @@ object AppThemes {
     private val ClassicDarkOnErrorContainer = Color(0xFFFFDADA)
     private val ClassicDarkOverdueFg = Color(0xFFFF8A80)
     private val ClassicDarkDueSoonFg = Color(0xFFFFCC80)
+    private val ClassicDarkUrgencySafeBg = Color(0xFF4ADE80)
+    private val ClassicDarkUrgencySafeFg = Color(0xFF072110)
+    private val ClassicDarkUrgencySoonBg = Color(0xFFFFA23A)
+    private val ClassicDarkUrgencySoonFg = Color(0xFF241100)
+    private val ClassicDarkUrgencyUrgentBg = Color(0xFFFF6E6E)
+    private val ClassicDarkUrgencyUrgentFg = Color(0xFF240404)
+    private val ClassicDarkUrgencyPastBg = Color(0xFFA0A3AC)
+    private val ClassicDarkUrgencyPastFg = Color(0xFF141518)
 
     private val BaseLecture = Color(0xFF1976D2)
     private val BasePractical = Color(0xFF00897B)
@@ -654,6 +765,10 @@ object AppThemes {
     private val CitrusNeutralBg = Color(0xFFE6E6E0)
     private val CitrusNeutralText = Color(0xFF3A3A36)
     private val CitrusNeutralDot = Color(0xFF5E5E57)
+    private val CitrusUrgencySafeBg = Color(0xFF15662B)
+    private val CitrusUrgencySoonBg = Color(0xFFB04C00)
+    private val CitrusUrgencyUrgentBg = Color(0xFFC22121)
+    private val CitrusUrgencyPastBg = Color(0xFF4A4A44)
 
     // Ocean Dusk palette tokens (zero pure black, deep jewel tones tinted into navy)
     private val OceanScreenBg = Color(0xFF0D1224)
@@ -709,6 +824,11 @@ object AppThemes {
     private val OceanSoftPurple = Color(0xFFCB9BFF)
     private val OceanSoftAmber = Color(0xFFFFB74D)
     private val OceanSoftPink = Color(0xFFFF85AD)
+    private val OceanUrgencySafeBg = Color(0xFF52E08A)
+    private val OceanUrgencySafeFg = Color(0xFF072112)
+    private val OceanUrgencySoonBg = Color(0xFFFFA742)
+    private val OceanUrgencySoonFg = Color(0xFF241200)
+    private val OceanUrgencyPastBg = Color(0xFF9EA6C4)
 
     private val CitrusMicroPair = ThemeEventPair(BASE_HEX_MICROBIOLOGY, CitrusMicroBg, CitrusMicroText, hue = 45f)
     private val CitrusPharmPair = ThemeEventPair(BASE_HEX_PHARMACOLOGY, CitrusPharmBg, CitrusPharmText, hue = 210f)
@@ -837,6 +957,14 @@ object AppThemes {
         urgencySoonFg = accessibleDarkShade(BaseHoliday, lerp(ClassicLightBg, BaseHoliday, 0.24f), DeepBlack),
         urgencyUrgentBg = lerp(ClassicLightBg, BaseExam, 0.22f),
         urgencyUrgentFg = accessibleDarkShade(BaseExam, lerp(ClassicLightBg, BaseExam, 0.22f), DeepBlack),
+        assessmentBadgeSafeBg = ClassicLightUrgencySafeBg,
+        assessmentBadgeSafeFg = PureWhite,
+        assessmentBadgeSoonBg = ClassicLightUrgencySoonBg,
+        assessmentBadgeSoonFg = PureWhite,
+        assessmentBadgeUrgentBg = ClassicLightUrgencyUrgentBg,
+        assessmentBadgeUrgentFg = PureWhite,
+        assessmentBadgePastBg = ClassicLightUrgencyPastBg,
+        assessmentBadgePastFg = PureWhite,
         subjectPalette = CLASSIC_SUBJECT_BASES.map { base ->
             val bg = lerp(ClassicLightBg, base, 0.24f)
             ThemeEventPair(base, bg, accessibleDarkShade(base, bg, DeepBlack))
@@ -951,6 +1079,14 @@ object AppThemes {
         urgencySoonFg = accessibleLightShade(BaseHoliday, lerp(ClassicDarkBg, BaseHoliday, 0.34f), PureWhite),
         urgencyUrgentBg = lerp(ClassicDarkBg, BaseExam, 0.34f),
         urgencyUrgentFg = accessibleLightShade(BaseExam, lerp(ClassicDarkBg, BaseExam, 0.34f), PureWhite),
+        assessmentBadgeSafeBg = ClassicDarkUrgencySafeBg,
+        assessmentBadgeSafeFg = ClassicDarkUrgencySafeFg,
+        assessmentBadgeSoonBg = ClassicDarkUrgencySoonBg,
+        assessmentBadgeSoonFg = ClassicDarkUrgencySoonFg,
+        assessmentBadgeUrgentBg = ClassicDarkUrgencyUrgentBg,
+        assessmentBadgeUrgentFg = ClassicDarkUrgencyUrgentFg,
+        assessmentBadgePastBg = ClassicDarkUrgencyPastBg,
+        assessmentBadgePastFg = ClassicDarkUrgencyPastFg,
         subjectPalette = CLASSIC_SUBJECT_BASES.map { base ->
             val bg = lerp(ClassicDarkBg, base, 0.34f)
             ThemeEventPair(base, bg, accessibleLightShade(base, bg, PureWhite))
@@ -1065,6 +1201,14 @@ object AppThemes {
         urgencySoonFg = accessibleDarkShade(BaseHoliday, lerp(PureWhite, BaseHoliday, 0.24f), DeepBlack),
         urgencyUrgentBg = lerp(PureWhite, BaseExam, 0.20f),
         urgencyUrgentFg = accessibleDarkShade(BaseExam, lerp(PureWhite, BaseExam, 0.20f), DeepBlack),
+        assessmentBadgeSafeBg = CitrusUrgencySafeBg,
+        assessmentBadgeSafeFg = PureWhite,
+        assessmentBadgeSoonBg = CitrusUrgencySoonBg,
+        assessmentBadgeSoonFg = PureWhite,
+        assessmentBadgeUrgentBg = CitrusUrgencyUrgentBg,
+        assessmentBadgeUrgentFg = PureWhite,
+        assessmentBadgePastBg = CitrusUrgencyPastBg,
+        assessmentBadgePastFg = PureWhite,
         subjectPalette = listOf(
             CitrusMicroPair,
             CitrusPharmPair,
@@ -1198,6 +1342,14 @@ object AppThemes {
         urgencySoonFg = accessibleLightShade(OceanSoftAmber, lerp(OceanScreenBg, OceanSoftAmber, 0.30f), PureWhite),
         urgencyUrgentBg = lerp(OceanScreenBg, OceanSoftCoral, 0.32f),
         urgencyUrgentFg = accessibleLightShade(OceanSoftCoral, lerp(OceanScreenBg, OceanSoftCoral, 0.32f), PureWhite),
+        assessmentBadgeSafeBg = OceanUrgencySafeBg,
+        assessmentBadgeSafeFg = OceanUrgencySafeFg,
+        assessmentBadgeSoonBg = OceanUrgencySoonBg,
+        assessmentBadgeSoonFg = OceanUrgencySoonFg,
+        assessmentBadgeUrgentBg = OceanCoral,
+        assessmentBadgeUrgentFg = OceanOnCoral,
+        assessmentBadgePastBg = OceanUrgencyPastBg,
+        assessmentBadgePastFg = OceanScreenBg,
         subjectPalette = listOf(
             OceanMicroPair,
             OceanPharmPair,

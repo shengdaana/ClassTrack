@@ -7,6 +7,8 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -51,6 +53,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -66,7 +70,6 @@ import io.github.introbird.classtrack.domain.common.ShowPreviousHelper
 import io.github.introbird.classtrack.domain.feed.FaTopicCodec
 import io.github.introbird.classtrack.domain.feed.FeedAnnouncement
 import io.github.introbird.classtrack.domain.timetable.TimeFormatHelper
-import io.github.introbird.classtrack.ui.common.EventColorHelper
 import io.github.introbird.classtrack.ui.common.HyperPillChip
 import io.github.introbird.classtrack.ui.common.HyperPillChips
 import io.github.introbird.classtrack.ui.common.HyperPullToRefreshBox
@@ -77,7 +80,6 @@ import io.github.introbird.classtrack.ui.common.examBadgeLabel
 import io.github.introbird.classtrack.ui.schedule.components.EventQuickActionMenu
 import io.github.introbird.classtrack.ui.schedule.components.ScheduleHeader
 import io.github.introbird.classtrack.ui.schedule.components.announcementsListItems
-import io.github.introbird.classtrack.ui.schedule.components.formatAssessmentCountdown
 import io.github.introbird.classtrack.ui.schedule.components.formatAssessmentDate
 import io.github.introbird.classtrack.ui.theme.AppThemeSpec
 import io.github.introbird.classtrack.ui.theme.LocalAppTheme
@@ -500,7 +502,7 @@ private fun PlannerDateHeader(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun PlannerAssessmentCard(
     event: TimetableEvent,
@@ -513,7 +515,7 @@ private fun PlannerAssessmentCard(
     onToggleCancel: (TimetableEvent) -> Unit,
     onDelete: (TimetableEvent) -> Unit
 ) {
-    val style = EventColorHelper.getColorStyle(event, theme)
+    val style = remember(event, theme) { theme.assessmentCardStyleFor(event) }
     val use24Hour = LocalUse24HourFormat.current
     val haptic = LocalHapticFeedback.current
     var showQuickMenu by remember { mutableStateOf(false) }
@@ -525,27 +527,13 @@ private fun PlannerAssessmentCard(
         AssessmentUrgencyHelper.classify(event.date, event.startTime, event.endTime, today, nowTime)
     }
     val compactDate = remember(event.date) { formatAssessmentDate(event.date, includeYear = false) }
-    val venueClean = event.venue?.trim()?.takeIf { it.isNotEmpty() }
-    val metaLine = remember(
-        compactDate,
-        event.startTime,
-        event.endTime,
-        event.isCancelled,
-        venueClean,
-        use24Hour
-    ) {
-        buildList {
-            add(compactDate)
-            add(TimeFormatHelper.formatTimeRange(event.startTime, event.endTime, use24Hour))
-            if (venueClean != null) add(venueClean)
-        }.joinToString(" · ")
+    val dateTimeLine = remember(compactDate, event.startTime, event.endTime, use24Hour) {
+        "$compactDate · ${TimeFormatHelper.formatTimeRange(event.startTime, event.endTime, use24Hour)}"
     }
+    val venueClean = event.venue?.trim()?.takeIf { it.isNotEmpty() }
 
-    val (blockBg, blockFg) = when (urgencyInfo?.urgency) {
-        AssessmentUrgency.SAFE -> theme.urgencySafeBg to theme.urgencySafeFg
-        AssessmentUrgency.SOON -> theme.urgencySoonBg to theme.urgencySoonFg
-        AssessmentUrgency.URGENT -> theme.urgencyUrgentBg to theme.urgencyUrgentFg
-        AssessmentUrgency.PAST, null -> theme.surfaceVariantBg to theme.textSecondary
+    val badgeColors = remember(urgencyInfo?.urgency, theme) {
+        theme.assessmentBadgeColors(urgencyInfo?.urgency)
     }
     val blockPrimaryLabel = when {
         urgencyInfo == null -> stringResource(R.string.urgency_past)
@@ -559,14 +547,20 @@ private fun PlannerAssessmentCard(
         urgencyInfo.daysRemaining == 1L -> stringResource(R.string.urgency_day_singular)
         else -> stringResource(R.string.urgency_day_plural)
     }
+    val urgencyDescription = when {
+        urgencyInfo == null || urgencyInfo.urgency == AssessmentUrgency.PAST -> stringResource(R.string.urgency_past)
+        urgencyInfo.isRunningNow -> stringResource(R.string.urgency_now)
+        urgencyInfo.daysRemaining == 0L -> stringResource(R.string.urgency_today)
+        urgencyInfo.daysRemaining == 1L -> stringResource(R.string.urgency_one_day_cd)
+        else -> stringResource(R.string.urgency_days_cd, urgencyInfo.daysRemaining.toInt())
+    }
 
     Box(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .defaultMinSize(minHeight = 80.dp)
                 .then(if (event.isCancelled) Modifier.alpha(0.5f) else Modifier)
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .background(style.containerColor)
                 .combinedClickable(
                     onClick = onClick,
@@ -575,60 +569,97 @@ private fun PlannerAssessmentCard(
                         showQuickMenu = true
                     }
                 )
+                .padding(horizontal = 14.dp, vertical = 14.dp)
                 .testTag("event_card_${event.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Design B: Left days/urgency block (always displays text, never color alone)
+            // Left 64dp circular solid urgency badge (always displays text, never color alone)
             Box(
                 modifier = Modifier
-                    .width(68.dp)
-                    .defaultMinSize(minHeight = 80.dp)
-                    .background(blockBg)
-                    .padding(horizontal = 6.dp, vertical = 10.dp)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .background(badgeColors.backgroundColor)
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = urgencyDescription
+                    }
                     .testTag("assessment_urgency_block_${event.id}"),
                 contentAlignment = Alignment.Center
             ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                ) {
                     Text(
                         text = blockPrimaryLabel,
-                        fontSize = if (blockSecondaryLabel == null) 14.sp else 21.sp,
+                        fontSize = when {
+                            blockSecondaryLabel == null -> 14.sp
+                            blockPrimaryLabel.length >= 3 -> 17.sp
+                            else -> 20.sp
+                        },
+                        lineHeight = if (blockSecondaryLabel == null) 16.sp else 22.sp,
                         fontWeight = FontWeight.Bold,
-                        color = blockFg,
+                        color = badgeColors.foregroundColor,
+                        textAlign = TextAlign.Center,
                         maxLines = 1
                     )
                     if (blockSecondaryLabel != null) {
                         Text(
                             text = blockSecondaryLabel,
                             fontSize = 11.sp,
+                            lineHeight = 13.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = blockFg,
+                            color = badgeColors.foregroundColor,
+                            textAlign = TextAlign.Center,
                             maxLines = 1
                         )
                     }
                 }
             }
 
-            // Right subject-colored body
+            Spacer(modifier = Modifier.width(12.dp))
+
+            // Right subject-tinted content column
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(horizontal = 14.dp, vertical = 12.dp)
+                modifier = Modifier.weight(1f)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.Top
                 ) {
-                    Text(
-                        text = subjectLabel,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = style.titleColor,
-                        textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
+                    FlowRow(
+                        modifier = Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = subjectLabel,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = style.titleColor,
+                            textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (decodedTitle.isNotBlank()) {
+                            Text(
+                                text = "·",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = style.secondaryTextColor
+                            )
+                            Text(
+                                text = decodedTitle,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = style.titleColor,
+                                textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
 
                     Spacer(modifier = Modifier.width(8.dp))
 
@@ -644,7 +675,7 @@ private fun PlannerAssessmentCard(
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "Cancelled",
+                                    text = stringResource(R.string.cancelled_label),
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = theme.onErrorContainerColor
@@ -669,61 +700,63 @@ private fun PlannerAssessmentCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                Text(
+                    text = dateTimeLine,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = style.secondaryTextColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                if (venueClean != null || decodedSyllabus.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        if (decodedTitle.isNotBlank()) {
+                        if (venueClean != null) {
                             Text(
-                                text = decodedTitle,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = style.titleColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = metaLine,
-                            fontSize = 12.sp,
-                            color = style.secondaryTextColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    if (decodedSyllabus.isNotBlank()) {
-                        Spacer(modifier = Modifier.width(8.dp))
-                        TextButton(
-                            onClick = onViewSyllabus,
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            shape = RoundedCornerShape(12.dp),
-                            colors = ButtonDefaults.textButtonColors(
-                                containerColor = style.titleColor.copy(alpha = 0.12f),
-                                contentColor = style.titleColor
-                            ),
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("btn_view_syllabus_${event.id}")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.MenuBook,
-                                contentDescription = null,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = "View syllabus",
+                                text = venueClean,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold
+                                color = style.secondaryTextColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+
+                        if (decodedSyllabus.isNotBlank()) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(
+                                onClick = onViewSyllabus,
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.textButtonColors(
+                                    containerColor = style.titleColor.copy(alpha = 0.12f),
+                                    contentColor = style.titleColor
+                                ),
+                                modifier = Modifier
+                                    .defaultMinSize(minHeight = 48.dp)
+                                    .testTag("btn_view_syllabus_${event.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.MenuBook,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = stringResource(R.string.view_syllabus),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
                 }
