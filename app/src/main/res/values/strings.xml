@@ -136,6 +136,12 @@
     <string name="whats_new_got_it">Got it</string>
     <string name="view_syllabus">View syllabus</string>
     <string name="cancelled_label">Cancelled</string>
+    <string name="settings_reset_feeds_title">Reset downloaded feeds and reload</string>
+    <string name="settings_reset_feeds_subtitle">Clears cached feeds and re-downloads everything. Keeps your assignments, reminders, edited classes, and files.</string>
+    <string name="settings_reset_feeds_dialog_title">Reset downloaded feeds?</string>
+    <string name="settings_reset_feeds_dialog_body">This removes unedited feed classes, assessments, holidays, and feed assignments, then downloads every feed again.\n\nYour own assignments, personal reminders, hand-edited classes, downloaded files, and settings are kept.</string>
+    <string name="settings_reset_feeds_confirm">Reset and reload</string>
+    <string name="settings_reset_feeds_cancel">Cancel</string>
 </resources>
 
 

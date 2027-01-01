@@ -130,22 +130,6 @@ fun AssessmentCard(
                                 color = colorStyle.titleColor
                             )
                         }
-
-                        if (event.isCancelled) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(theme.errorContainerColor)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = "Cancelled",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = theme.onErrorContainerColor
-                                )
-                            }
-                        }
                     }
 
                     IconButton(

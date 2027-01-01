@@ -322,12 +322,13 @@ class CombinedPolishDomainAndWidgetTest {
             eventType = EventType.EXAM,
             originSource = FaTopicCodec.ORIGIN_FA_FEED
         )
-        val faCancelled = faFuture.copy(id = "fa-canc", date = today.plusDays(1).toString(), isCancelled = true)
-        val examData = WidgetContentSelector.selectExamCountdownWidget(listOf(faFuture, faCancelled), today)
+        // Assessments are never treated as cancelled by the exam countdown widget selector.
+        val faLegacyCancelled = faFuture.copy(id = "fa-legacy-canc", date = today.plusDays(1).toString(), isCancelled = true)
+        val examData = WidgetContentSelector.selectExamCountdownWidget(listOf(faFuture, faLegacyCancelled), today)
         assertTrue(examData.hasAssessment)
-        assertEquals("5 days", examData.daysNumberOrWord)
+        assertEquals("Tomorrow", examData.daysNumberOrWord)
         assertEquals("Pathology · FA-2", examData.title)
-        assertFalse(WidgetContentSelector.selectExamCountdownWidget(listOf(faCancelled), today).hasAssessment)
+        assertTrue(WidgetContentSelector.selectExamCountdownWidget(listOf(faLegacyCancelled), today).hasAssessment)
 
         // Renderer status & Material You colors + refresh throttle
         assertEquals("Updating…", WidgetThemeRenderer.formatUpdatedStatus(123456L, isUpdating = true))

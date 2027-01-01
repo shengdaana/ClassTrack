@@ -914,12 +914,57 @@ class FeedSyncOrchestrator(
         )
     }
 
+    suspend fun resetDownloadedFeedsAndReload(
+        programId: String,
+        batchCode: String
+    ): FeedCheckOutcome = withContext(Dispatchers.IO) {
+        val removedFeedAssignments = db.withTransaction {
+            val eventDao = db.timetableEventDao()
+            eventDao.deleteUneditedEventsByOriginSource(FeedMergeEngine.ORIGIN_FEED_TIMETABLE)
+            eventDao.deleteUneditedEventsByOriginSource(FaTopicCodec.ORIGIN_FA_FEED)
+            eventDao.deleteUneditedEventsByOriginSource(CompositeScheduleEngine.ORIGIN_FEED_CHANGE)
+            db.timetableChangeDao().deleteAll()
+
+            val holidayDao = db.academicHolidayDao()
+            val feedHolidayIds = holidayDao.getAllHolidays().first()
+                .filter { NoClassFeedParser.isFeedNoClassHoliday(it) }
+                .map { it.id }
+            if (feedHolidayIds.isNotEmpty()) {
+                holidayDao.deleteHolidaysByIds(feedHolidayIds)
+            }
+
+            val assignmentDao = db.assignmentDao()
+            val feedAssignments = assignmentDao.getAllAssignments().first()
+                .filter { AssignmentFeedParser.isFeedAssignment(it) }
+            if (feedAssignments.isNotEmpty()) {
+                assignmentDao.deleteAssignments(feedAssignments)
+            }
+            feedAssignments
+        }
+        if (removedFeedAssignments.isNotEmpty()) {
+            ReminderScheduler.cancelForRemovedAssignments(context, removedFeedAssignments)
+        }
+        cache.clearAll()
+        feedPrefs.resetInstalledVersions()
+        checkForUpdates(
+            programId = programId,
+            batchCode = batchCode,
+            isManual = true,
+            trigger = CheckTrigger.SETTINGS_MANUAL,
+            bypassCache = true,
+            skipConfirmation = true
+        )
+    }
+
     suspend fun checkForUpdates(
         programId: String,
         batchCode: String,
         isManual: Boolean,
-        trigger: CheckTrigger = if (isManual) CheckTrigger.SETTINGS_MANUAL else CheckTrigger.BACKGROUND
+        trigger: CheckTrigger = if (isManual) CheckTrigger.SETTINGS_MANUAL else CheckTrigger.BACKGROUND,
+        bypassCache: Boolean = (trigger == CheckTrigger.PULL_TO_REFRESH),
+        skipConfirmation: Boolean = false
     ): FeedCheckOutcome = withContext(Dispatchers.IO) {
+        DuplicateFeedEventCleaner.cleanCancelledFaEvents(db.timetableEventDao())
         val isInteractive = trigger == CheckTrigger.SETTINGS_MANUAL || trigger == CheckTrigger.PULL_TO_REFRESH
         val triggerLabel = triggerLabel(trigger)
         val totalStart = System.currentTimeMillis()
@@ -1080,7 +1125,7 @@ class FeedSyncOrchestrator(
         val fetchedMap = downloadEntriesConcurrently(
             entries = allEntriesToFetch,
             forceDownloadIfVersionIncreased = true,
-            useCacheWhenUpToDate = true
+            useCacheWhenUpToDate = !bypassCache
         )
         fetchMs += (System.currentTimeMillis() - feedFetchStart)
 
@@ -1817,9 +1862,11 @@ class FeedSyncOrchestrator(
             return@withContext FeedCheckOutcome.UpToDate
         }
 
-        val mustConfirm = (trigger == CheckTrigger.SETTINGS_MANUAL) ||
-            !feedPrefs.isAutoUpdateEnabled() ||
-            proposal.requiresSafetyConfirmation
+        val mustConfirm = !skipConfirmation && (
+            (trigger == CheckTrigger.SETTINGS_MANUAL) ||
+                !feedPrefs.isAutoUpdateEnabled() ||
+                proposal.requiresSafetyConfirmation
+            )
         if (mustConfirm) {
             val completedAt = System.currentTimeMillis()
             feedPrefs.setLastSuccessfulCheckTime(completedAt)

@@ -214,8 +214,7 @@ object WidgetContentSelector {
         val nextExam = events
             .asSequence()
             .filter { event ->
-                !event.isCancelled &&
-                    (event.eventType == EventType.EXAM || FaTopicCodec.isFaEvent(event)) &&
+                (event.eventType == EventType.EXAM || FaTopicCodec.isFaEvent(event)) &&
                     event.date.trim() >= todayIso
             }
             .sortedWith(compareBy<TimetableEvent> { it.date.trim() }.thenBy { it.startTime }.thenBy { it.id })

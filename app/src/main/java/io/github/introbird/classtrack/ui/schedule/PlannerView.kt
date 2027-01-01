@@ -146,7 +146,7 @@ fun PlannerView(
         personalReminders.count { !it.isDone }
     }
     val upcomingAssessmentCount = remember(events, todayIso) {
-        events.count { it.eventType == EventType.EXAM && !it.isCancelled && it.date >= todayIso }
+        events.count { it.eventType == EventType.EXAM && it.date >= todayIso }
     }
 
     var hasMarkedReadThisVisit by remember(plannerMode, isCurrentTab) { mutableStateOf(false) }
@@ -204,11 +204,10 @@ fun PlannerView(
         }.sortedWith(compareBy({ it.isDone }, { it.date }, { it.time }))
     }
 
-    val filteredAssessments = remember(events, searchQuery, showCancelledEvents) {
+    val filteredAssessments = remember(events, searchQuery) {
         val trimmedQuery = searchQuery.trim()
         events.filter { event ->
             event.eventType == EventType.EXAM &&
-                (showCancelledEvents || !event.isCancelled) &&
                 matchesSearch(event, trimmedQuery)
         }.sortedWith(compareBy({ it.date }, { it.startTime }))
     }
@@ -559,7 +558,6 @@ private fun PlannerAssessmentCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .then(if (event.isCancelled) Modifier.alpha(0.5f) else Modifier)
                 .clip(RoundedCornerShape(28.dp))
                 .background(style.containerColor)
                 .combinedClickable(
@@ -638,7 +636,6 @@ private fun PlannerAssessmentCard(
                             fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = style.titleColor,
-                            textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -654,7 +651,6 @@ private fun PlannerAssessmentCard(
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = style.titleColor,
-                                textDecoration = if (event.isCancelled) TextDecoration.LineThrough else TextDecoration.None,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -667,22 +663,6 @@ private fun PlannerAssessmentCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (event.isCancelled) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(theme.errorContainerColor)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.cancelled_label),
-                                    fontSize = 10.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = theme.onErrorContainerColor
-                                )
-                            }
-                        }
-
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))

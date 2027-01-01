@@ -475,6 +475,7 @@ object FeedMergeEngine {
                 existing.venue != incoming.venue ||
                 existing.seriesId != incoming.seriesId ||
                 existing.tag != incoming.tag ||
+                existing.examKind != incoming.examKind ||
                 existing.feedKey != incoming.feedKey ||
                 existing.packageTag != programId ||
                 existing.isCancelled
@@ -490,6 +491,7 @@ object FeedMergeEngine {
                         venue = incoming.venue,
                         seriesId = incoming.seriesId,
                         tag = incoming.tag,
+                        examKind = incoming.examKind,
                         feedKey = incoming.feedKey,
                         packageTag = programId,
                         isCancelled = false,
@@ -500,20 +502,14 @@ object FeedMergeEngine {
             }
         }
 
-        val realActiveKeys = activeFaFeedKeys.filter { it != "__default__" }.toSet()
         val vanished = existingBySlotKey.filterKeys { it !in matchedKeys }.values + existingWithoutKey
         for (ev in vanished) {
-            val belongsToRemovedFeed = ev.feedKey != null &&
-                (ev.feedKey in removedFaFeedKeys || (realActiveKeys.isNotEmpty() && ev.feedKey !in realActiveKeys))
-            if (isProgramSwitch || belongsToRemovedFeed) {
-                if (!ev.isEdited) toDelete.add(ev) else keptEdited++
+            // Assessments are never soft-cancelled from feed sync; removed rows are deleted
+            // unless the student edited them locally.
+            if (ev.isEdited) {
+                keptEdited++
             } else {
-                if (ev.isEdited) {
-                    keptEdited++
-                } else if (!ev.isCancelled) {
-                    toUpdate.add(ev.copy(isCancelled = true, updatedAt = now))
-                    cancelled++
-                }
+                toDelete.add(ev)
             }
         }
 

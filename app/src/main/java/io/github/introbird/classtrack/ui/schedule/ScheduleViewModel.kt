@@ -573,7 +573,10 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                 prefs = prefs,
                 eventDao = db.timetableEventDao()
             )
-            if (cleanedDuplicates > 0) {
+            val cleanedCancelledFa = DuplicateFeedEventCleaner.cleanCancelledFaEvents(
+                eventDao = db.timetableEventDao()
+            )
+            if (cleanedDuplicates > 0 || cleanedCancelledFa > 0) {
                 WidgetScheduler.triggerRefreshAsync(getApplication())
             }
             ReminderScheduler.rescheduleFromStorage(getApplication())
@@ -2593,6 +2596,51 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
                     }
                     val prefix = if (outcome.timetableChanges > 0) "Timetable updated" else "Updated"
                     showNotice("$prefix: ${outcome.summaryText}")
+                }
+            }
+            WidgetScheduler.triggerRefreshAsync(getApplication())
+        }
+    }
+
+    fun resetDownloadedFeedsAndReload() {
+        if (_uiState.value.isCheckingFeeds) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingFeeds = true, pendingFeedProposal = null) }
+            val outcome = feedOrchestrator.resetDownloadedFeedsAndReload(
+                programId = _uiState.value.selectedProgramId,
+                batchCode = _uiState.value.selectedBuiltInBatch
+            )
+            pullRefreshCoordinator.recordCompletedCheck(outcome)
+            val refreshedCatalog = feedOrchestrator.loadCachedPrograms()
+            val latestReport = feedPrefs.getLastCheckReport()
+            _uiState.update {
+                it.copy(
+                    isCheckingFeeds = false,
+                    availablePrograms = refreshedCatalog,
+                    lastFeedCheckTimeMillis = feedPrefs.getLastCheckTime(),
+                    lastFeedUpdatedTimeMillis = feedPrefs.getLastUpdatedTime(),
+                    nextFeedCheckMillis = FeedSyncScheduler.computeNextScheduledCheckMillis(getApplication()),
+                    lastCheckReport = latestReport,
+                    feedCheckHistory = feedPrefs.getCheckHistory(),
+                    installedTimetableVersion = feedPrefs.getInstalledVersion(FeedKind.TIMETABLE),
+                    installedFaVersion = feedPrefs.getInstalledVersion(FeedKind.FA),
+                    installedNoClassVersion = feedPrefs.getInstalledVersion(FeedKind.NOCLASS)
+                )
+            }
+            refreshCachedFeedUiState()
+            withContext(Dispatchers.IO) {
+                ReminderScheduler.rescheduleFromStorage(getApplication())
+            }
+            when (outcome) {
+                FeedCheckOutcome.NotConfigured -> showNotice("Manifest URL is not set up yet.")
+                FeedCheckOutcome.Skipped -> showNotice("Feeds reset. Unable to re-download right now.")
+                FeedCheckOutcome.UpToDate -> showNotice("Feeds reset and reloaded")
+                is FeedCheckOutcome.Error -> showNotice(outcome.message)
+                is FeedCheckOutcome.NeedsConfirmation -> {
+                    _uiState.update { it.copy(pendingFeedProposal = outcome.proposal) }
+                }
+                is FeedCheckOutcome.AppliedSilently -> {
+                    showNotice("Feeds reloaded: ${outcome.summaryText}")
                 }
             }
             WidgetScheduler.triggerRefreshAsync(getApplication())

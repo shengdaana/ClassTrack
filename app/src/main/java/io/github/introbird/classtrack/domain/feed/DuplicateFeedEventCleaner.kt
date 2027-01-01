@@ -35,13 +35,37 @@ object DuplicateFeedEventCleaner {
         }
     }
 
+    /**
+     * Returns feed-originated FA rows that were previously soft-cancelled by older sync logic
+     * and have not been locally edited by the student.
+     */
+    fun findLegacyCancelledFaEvents(events: List<TimetableEvent>): List<TimetableEvent> {
+        if (events.isEmpty()) return emptyList()
+        return events.filter { event ->
+            event.originSource == FaTopicCodec.ORIGIN_FA_FEED &&
+                event.isCancelled &&
+                !event.isEdited
+        }
+    }
+
+    suspend fun cleanCancelledFaEvents(eventDao: TimetableEventDao): Int {
+        val faEvents = eventDao.getEventsByOriginSource(FaTopicCodec.ORIGIN_FA_FEED)
+        val staleCancelled = findLegacyCancelledFaEvents(faEvents)
+        if (staleCancelled.isNotEmpty()) {
+            eventDao.deleteEvents(staleCancelled)
+        }
+        return staleCancelled.size
+    }
+
     suspend fun cleanDatabase(eventDao: TimetableEventDao): Int {
         val current = eventDao.getAllEventsList()
         val duplicates = findDuplicateCancelledFeedEvents(current)
-        if (duplicates.isNotEmpty()) {
-            eventDao.deleteEvents(duplicates)
+        val legacyCancelledFa = findLegacyCancelledFaEvents(current)
+        val toDelete = (duplicates + legacyCancelledFa).distinctBy { it.id }
+        if (toDelete.isNotEmpty()) {
+            eventDao.deleteEvents(toDelete)
         }
-        return duplicates.size
+        return toDelete.size
     }
 
     suspend fun runOnceOnUpgradeIfNeeded(

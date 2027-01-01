@@ -136,6 +136,7 @@ fun SettingsScreen(
     }
     var showManifestUrlDialog by remember { mutableStateOf(false) }
     var showLastCheckReportDialog by remember { mutableStateOf(false) }
+    var showResetFeedsConfirmation by remember { mutableStateOf(false) }
     var showTimeFormatDialog by remember { mutableStateOf(false) }
     var showOpenSourceLicences by remember { mutableStateOf(false) }
     var isIgnoringBattery by remember {
@@ -946,6 +947,21 @@ fun SettingsScreen(
                     )
 
                     HyperSettingRow(
+                        icon = Icons.Default.Refresh,
+                        iconTint = theme.examAccent,
+                        title = stringResource(R.string.settings_reset_feeds_title),
+                        subtitle = stringResource(R.string.settings_reset_feeds_subtitle),
+                        showChevron = true,
+                        onClick = { showResetFeedsConfirmation = true },
+                        modifier = Modifier.testTag("row_reset_downloaded_feeds")
+                    )
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        color = dividerColor
+                    )
+
+                    HyperSettingRow(
                         icon = Icons.Default.CloudDownload,
                         iconTint = theme.seminarAccent,
                         title = "Auto-update",
@@ -1572,5 +1588,27 @@ fun SettingsScreen(
                 viewModel.showNotice("Report copied to clipboard")
             }
         )
+    }
+
+    if (showResetFeedsConfirmation) {
+        HyperDialog(
+            title = stringResource(R.string.settings_reset_feeds_dialog_title),
+            onDismissRequest = { showResetFeedsConfirmation = false },
+            confirmLabel = stringResource(R.string.settings_reset_feeds_confirm),
+            dismissLabel = stringResource(R.string.settings_reset_feeds_cancel),
+            onConfirm = {
+                showResetFeedsConfirmation = false
+                viewModel.resetDownloadedFeedsAndReload()
+            },
+            confirmTestTag = "btn_confirm_reset_feeds",
+            dismissTestTag = "btn_cancel_reset_feeds"
+        ) {
+            Text(
+                text = stringResource(R.string.settings_reset_feeds_dialog_body),
+                fontSize = 14.sp,
+                color = textSecondary,
+                lineHeight = 20.sp
+            )
+        }
     }
 }
