@@ -185,8 +185,7 @@ class FeedPreferences(private val prefs: SharedPreferences) {
     }
 
     fun getLastSuccessfulCheckTime(): Long {
-        val stored = prefs.getLong(FeedConfig.KEY_LAST_SUCCESSFUL_CHECK_TIME, 0L)
-        return if (stored > 0L) stored else getLastCheckTime()
+        return prefs.getLong(FeedConfig.KEY_LAST_SUCCESSFUL_CHECK_TIME, 0L)
     }
 
     fun setLastSuccessfulCheckTime(timestampMillis: Long) {

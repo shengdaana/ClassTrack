@@ -2,6 +2,7 @@ package io.github.introbird.classtrack.ui.schedule
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -520,7 +521,7 @@ private fun PlannerAssessmentCard(
     var showQuickMenu by remember { mutableStateOf(false) }
 
     val subjectLabel = remember(event, style.isPosting) { event.displaySubject(style.isPosting) }
-    val badgeLabel = remember(event.examKind) { event.examBadgeLabel() }
+    val badgeLabel = remember(event.examKind, event.tag) { event.examBadgeLabel() }
     val (decodedTitle, decodedSyllabus) = remember(event.topic) { FaTopicCodec.decode(event.topic) }
     val urgencyInfo = remember(event.date, event.startTime, event.endTime, today, nowTime) {
         AssessmentUrgencyHelper.classify(event.date, event.startTime, event.endTime, today, nowTime)
@@ -571,12 +572,13 @@ private fun PlannerAssessmentCard(
                 .testTag("event_card_${event.id}"),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // Left 64dp circular solid urgency badge (always displays text, never color alone)
+            // Left 64dp neutral circular badge with 1dp neutral border and urgency-colored text
             Box(
                 modifier = Modifier
                     .size(64.dp)
                     .clip(CircleShape)
                     .background(badgeColors.backgroundColor)
+                    .border(1.dp, badgeColors.borderColor, CircleShape)
                     .semantics(mergeDescendants = true) {
                         contentDescription = urgencyDescription
                     }

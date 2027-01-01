@@ -69,7 +69,7 @@ fun AssessmentCard(
     val use24Hour = LocalUse24HourFormat.current
     val colorStyle = remember(event, theme) { EventColorHelper.getColorStyle(event, theme) }
     val isFa = remember(event.originSource) { FaTopicCodec.isFaEvent(event) }
-    val badgeLabel = remember(event.examKind) { event.examBadgeLabel() }
+    val badgeLabel = remember(event.examKind, event.tag) { event.examBadgeLabel() }
     val subjectLabel = remember(event, colorStyle.isPosting) { event.displaySubject(colorStyle.isPosting) }
     val (decodedTitle, decodedSyllabus) = remember(event.topic) { FaTopicCodec.decode(event.topic) }
     val syllabusLines = remember(decodedSyllabus) { parseAssessmentSyllabusTopics(decodedSyllabus) }

@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.toArgb
 import io.github.introbird.classtrack.data.model.EventType
 import io.github.introbird.classtrack.data.model.TimetableEvent
 import io.github.introbird.classtrack.domain.common.AssessmentUrgency
+import io.github.introbird.classtrack.ui.common.examBadgeLabel
 import io.github.introbird.classtrack.ui.theme.AppThemes
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -51,27 +52,46 @@ class AssessmentCardContrastTest {
     )
 
     @Test
-    fun allFourThemes_defineDistinctSolidUrgencyBadgesWithAccessibleText() {
+    fun allFourThemes_defineNeutralCircularBadgeWithDistinctAccessibleUrgencyText() {
         allThemes.forEach { theme ->
             val safe = theme.assessmentBadgeColors(AssessmentUrgency.SAFE)
             val soon = theme.assessmentBadgeColors(AssessmentUrgency.SOON)
             val urgent = theme.assessmentBadgeColors(AssessmentUrgency.URGENT)
             val past = theme.assessmentBadgeColors(AssessmentUrgency.PAST)
 
+            // Neutral badge background stays constant across urgency levels (never urgency-filled).
+            assertEquals(safe.backgroundColor, soon.backgroundColor)
+            assertEquals(safe.backgroundColor, urgent.backgroundColor)
+            assertEquals(safe.backgroundColor, past.backgroundColor)
+            if (theme.isDark) {
+                assertTrue(
+                    "${theme.id.displayName} dark badge bg must be near-black",
+                    safe.backgroundColor.luminance() < 0.02f
+                )
+            } else {
+                assertEquals(Color(0xFFFFFFFF), safe.backgroundColor)
+            }
+
+            // Urgency color lives on the badge text and differs between SAFE / SOON / URGENT / PAST.
             assertNotEquals(
-                "${theme.id.displayName} SAFE and SOON badge colors must differ",
-                safe.backgroundColor,
-                soon.backgroundColor
+                "${theme.id.displayName} SAFE and SOON urgency text colors must differ",
+                safe.foregroundColor,
+                soon.foregroundColor
             )
             assertNotEquals(
-                "${theme.id.displayName} SOON and URGENT badge colors must differ",
-                soon.backgroundColor,
-                urgent.backgroundColor
+                "${theme.id.displayName} SOON and URGENT urgency text colors must differ",
+                soon.foregroundColor,
+                urgent.foregroundColor
             )
             assertNotEquals(
-                "${theme.id.displayName} SAFE and URGENT badge colors must differ",
-                safe.backgroundColor,
-                urgent.backgroundColor
+                "${theme.id.displayName} SAFE and URGENT urgency text colors must differ",
+                safe.foregroundColor,
+                urgent.foregroundColor
+            )
+            assertNotEquals(
+                "${theme.id.displayName} PAST and URGENT urgency text colors must differ",
+                past.foregroundColor,
+                urgent.foregroundColor
             )
 
             listOf(
@@ -93,7 +113,24 @@ class AssessmentCardContrastTest {
             val oceanBadge = AppThemes.OceanDusk.assessmentBadgeColors(urgency)
             assertNotEquals(pureBlack, oceanBadge.backgroundColor)
             assertNotEquals(pureBlack, oceanBadge.foregroundColor)
+            assertNotEquals(pureBlack, oceanBadge.borderColor)
         }
+    }
+
+    @Test
+    fun examBadgeLabel_prefersExamKindThenTagThenDefaultExam() {
+        val base = TimetableEvent(
+            id = "e1",
+            date = "2026-12-30",
+            startTime = "09:00",
+            endTime = "10:00",
+            subject = "Pathology",
+            eventType = EventType.EXAM
+        )
+        assertEquals("FA", base.copy(examKind = "FA", tag = "MCQ").examBadgeLabel())
+        assertEquals("MCQ", base.copy(examKind = null, tag = "MCQ").examBadgeLabel())
+        assertEquals("MCQ", base.copy(examKind = "  ", tag = "MCQ").examBadgeLabel())
+        assertEquals("Exam", base.copy(examKind = null, tag = null).examBadgeLabel())
     }
 
     @Test
@@ -219,11 +256,14 @@ class AssessmentCardContrastTest {
                         badgeTextContrast >= 4.5
                     )
 
-                    val badgeVsCardContrast = AppThemes.contrastRatio(badge.backgroundColor, cardStyle.containerColor)
+                    val badgeBorderContrast = AppThemes.contrastRatio(badge.borderColor, cardStyle.containerColor)
+                    val badgeFillContrast = AppThemes.contrastRatio(badge.backgroundColor, cardStyle.containerColor)
+                    val effectiveBadgeVsCard = maxOf(badgeBorderContrast, badgeFillContrast)
                     assertTrue(
                         "${theme.id.displayName} [$urgency/${event.id}/${event.subject}/${event.color}] " +
-                            "badge vs card contrast=$badgeVsCardContrast (< 3.0)",
-                        badgeVsCardContrast >= 3.0
+                            "badge+border vs card contrast=$effectiveBadgeVsCard " +
+                            "(border=$badgeBorderContrast, fill=$badgeFillContrast, < 3.0)",
+                        effectiveBadgeVsCard >= 3.0
                     )
                 }
             }

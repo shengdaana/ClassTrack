@@ -24,6 +24,24 @@ object AppOpenCheckThrottle {
         }
         return (nowMillis - lastSuccessMillis) > SUCCESS_INTERVAL_MS
     }
+
+    fun shouldRunCheck(
+        trigger: CheckTrigger,
+        lastSuccessMillis: Long,
+        lastFailureMillis: Long,
+        nowMillis: Long
+    ): Boolean {
+        return when (trigger) {
+            CheckTrigger.PULL_TO_REFRESH,
+            CheckTrigger.SETTINGS_MANUAL,
+            CheckTrigger.BACKGROUND -> true
+            CheckTrigger.APP_OPENED -> shouldRunAppOpenCheck(
+                lastSuccessMillis = lastSuccessMillis,
+                lastFailureMillis = lastFailureMillis,
+                nowMillis = nowMillis
+            )
+        }
+    }
 }
 
 object FeedFailureReasonFormatter {

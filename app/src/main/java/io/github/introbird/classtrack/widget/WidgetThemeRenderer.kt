@@ -220,13 +220,15 @@ object WidgetThemeRenderer {
             views.setViewVisibility(R.id.widget_exam_empty, View.GONE)
             views.setViewVisibility(R.id.widget_exam_content, View.VISIBLE)
 
-            val (blockBg, blockFg) = when (data.urgency) {
-                AssessmentUrgency.SAFE -> activeTheme.urgencySafeBg.toArgb() to activeTheme.urgencySafeFg.toArgb()
-                AssessmentUrgency.SOON -> activeTheme.urgencySoonBg.toArgb() to activeTheme.urgencySoonFg.toArgb()
-                AssessmentUrgency.URGENT -> activeTheme.urgencyUrgentBg.toArgb() to activeTheme.urgencyUrgentFg.toArgb()
-                AssessmentUrgency.PAST, null -> activeTheme.surfaceVariantBg.toArgb() to activeTheme.textSecondary.toArgb()
-            }
-            views.setInt(R.id.widget_exam_urgency_block, "setBackgroundColor", blockBg)
+            val badgeColors = activeTheme.assessmentBadgeColors(data.urgency)
+            val badgeFg = badgeColors.foregroundColor.toArgb()
+            val circleBitmap = circularBadgeBitmap(
+                sizePx = (64f * context.resources.displayMetrics.density).toInt().coerceAtLeast(64),
+                fillColor = badgeColors.backgroundColor.toArgb(),
+                borderColor = badgeColors.borderColor.toArgb(),
+                borderWidthPx = (1f * context.resources.displayMetrics.density).coerceAtLeast(1f)
+            )
+            views.setImageViewBitmap(R.id.widget_exam_badge_bg, circleBitmap)
 
             val raw = data.daysNumberOrWord.trim()
             val (primaryText, secondaryText) = when {
@@ -239,11 +241,11 @@ object WidgetThemeRenderer {
             }
 
             views.setTextViewText(R.id.widget_exam_days_left, primaryText)
-            views.setTextColor(R.id.widget_exam_days_left, blockFg)
+            views.setTextColor(R.id.widget_exam_days_left, badgeFg)
             if (!secondaryText.isNullOrBlank()) {
                 views.setViewVisibility(R.id.widget_exam_days_unit, View.VISIBLE)
                 views.setTextViewText(R.id.widget_exam_days_unit, secondaryText)
-                views.setTextColor(R.id.widget_exam_days_unit, blockFg)
+                views.setTextColor(R.id.widget_exam_days_unit, badgeFg)
             } else {
                 views.setViewVisibility(R.id.widget_exam_days_unit, View.GONE)
             }
@@ -280,6 +282,33 @@ object WidgetThemeRenderer {
             darkThemeId = darkThemeId,
             isSystemDark = isSystemDark
         )
+    }
+
+    internal fun circularBadgeBitmap(
+        sizePx: Int,
+        fillColor: Int,
+        borderColor: Int,
+        borderWidthPx: Float
+    ): Bitmap {
+        val safeSize = sizePx.coerceAtLeast(32)
+        val bitmap = Bitmap.createBitmap(safeSize, safeSize, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val halfStroke = borderWidthPx / 2f
+        val radius = (safeSize / 2f) - halfStroke - 0.5f
+        val cx = safeSize / 2f
+        val cy = safeSize / 2f
+        val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = fillColor
+            style = Paint.Style.FILL
+        }
+        val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = borderColor
+            style = Paint.Style.STROKE
+            strokeWidth = borderWidthPx
+        }
+        canvas.drawCircle(cx, cy, radius, fillPaint)
+        canvas.drawCircle(cx, cy, radius, strokePaint)
+        return bitmap
     }
 
     internal fun segmentedProgressBitmap(

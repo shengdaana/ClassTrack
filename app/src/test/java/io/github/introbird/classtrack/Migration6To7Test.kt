@@ -19,7 +19,7 @@ import org.robolectric.annotation.Config
  * and adds imported_event_details without relying on historical schema JSON files.
  */
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [36])
 class Migration6To7Test {
 
     @Test

@@ -1,6 +1,7 @@
 package io.github.introbird.classtrack
 
 import io.github.introbird.classtrack.domain.feed.AppOpenCheckThrottle
+import io.github.introbird.classtrack.domain.feed.CheckTrigger
 import io.github.introbird.classtrack.domain.feed.FeedAnnouncement
 import io.github.introbird.classtrack.domain.feed.FeedFailureReasonFormatter
 import io.github.introbird.classtrack.domain.notifications.AnnouncementNotificationPlan
@@ -104,6 +105,54 @@ class Stage1FixesLogicTest {
                 lastSuccessMillis = start,
                 lastFailureMillis = 0L,
                 nowMillis = start + 60L * 60_000L + 1L
+            )
+        )
+    }
+
+    @Test
+    fun shouldRunCheck_pullToRefreshAndManualAlwaysRunAndAppOpenRetriesAfter5MinFailure() {
+        val now = 20_000_000L
+        val recentSuccess = now - 10L * 60_000L
+        val recentFailure = now - 2L * 60_000L
+
+        assertFalse(
+            AppOpenCheckThrottle.shouldRunCheck(
+                trigger = CheckTrigger.APP_OPENED,
+                lastSuccessMillis = recentSuccess,
+                lastFailureMillis = 0L,
+                nowMillis = now
+            )
+        )
+        assertFalse(
+            AppOpenCheckThrottle.shouldRunCheck(
+                trigger = CheckTrigger.APP_OPENED,
+                lastSuccessMillis = 0L,
+                lastFailureMillis = recentFailure,
+                nowMillis = now
+            )
+        )
+        assertTrue(
+            AppOpenCheckThrottle.shouldRunCheck(
+                trigger = CheckTrigger.APP_OPENED,
+                lastSuccessMillis = 0L,
+                lastFailureMillis = now - 5L * 60_000L,
+                nowMillis = now
+            )
+        )
+        assertTrue(
+            AppOpenCheckThrottle.shouldRunCheck(
+                trigger = CheckTrigger.PULL_TO_REFRESH,
+                lastSuccessMillis = recentSuccess,
+                lastFailureMillis = recentFailure,
+                nowMillis = now
+            )
+        )
+        assertTrue(
+            AppOpenCheckThrottle.shouldRunCheck(
+                trigger = CheckTrigger.SETTINGS_MANUAL,
+                lastSuccessMillis = recentSuccess,
+                lastFailureMillis = recentFailure,
+                nowMillis = now
             )
         )
     }

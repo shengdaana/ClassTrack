@@ -10,5 +10,7 @@ fun TimetableEvent.displaySubject(isPosting: Boolean): String {
 }
 
 fun TimetableEvent.examBadgeLabel(): String {
-    return examKind?.trim()?.take(12)?.takeIf { it.isNotEmpty() } ?: "Exam"
+    return examKind?.trim()?.take(12)?.takeIf { it.isNotEmpty() }
+        ?: tag?.trim()?.take(12)?.takeIf { it.isNotEmpty() }
+        ?: "Exam"
 }

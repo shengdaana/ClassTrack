@@ -2657,17 +2657,6 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
             return
         }
 
-        val throttledOutcome = pullRefreshCoordinator.getThrottledOutcome(nowMs)
-        if (throttledOutcome != null) {
-            val presentation = FeedPullRefreshCoordinator.present(throttledOutcome)
-            if (presentation.proposalToOpen != null) {
-                _uiState.update { it.copy(pendingFeedProposal = presentation.proposalToOpen) }
-            }
-            showNotice(presentation.snackbarMessage)
-            WidgetScheduler.triggerRefreshAsync(getApplication())
-            return
-        }
-
         viewModelScope.launch {
             _uiState.update { it.copy(isPullRefreshing = true, isCheckingFeeds = true) }
             try {
@@ -2765,88 +2754,99 @@ class ScheduleViewModel(application: Application) : AndroidViewModel(application
         }
         if (!state.isOnboardingDone || !state.autoUpdateFeeds) return
         if (!FeedConfig.isManifestConfigured(state.manifestUrl)) return
-        val shouldRun = AppOpenCheckThrottle.shouldRunAppOpenCheck(
+        val shouldRun = AppOpenCheckThrottle.shouldRunCheck(
+            trigger = CheckTrigger.APP_OPENED,
             lastSuccessMillis = feedPrefs.getLastSuccessfulCheckTime(),
             lastFailureMillis = feedPrefs.getLastFailedCheckTime(),
             nowMillis = System.currentTimeMillis()
         )
         if (!shouldRun) return
-        if (state.isCheckingFeeds) return
+        if (state.isCheckingFeeds || state.isPullRefreshing) return
 
         viewModelScope.launch {
-            val outcome = feedOrchestrator.checkForUpdates(
-                programId = _uiState.value.selectedProgramId,
-                batchCode = _uiState.value.selectedBuiltInBatch,
-                isManual = false,
-                trigger = CheckTrigger.APP_OPENED
-            )
-            pullRefreshCoordinator.recordCompletedCheck(outcome)
-            val refreshedCatalog = feedOrchestrator.loadCachedPrograms()
-            _uiState.update {
-                it.copy(
-                    availablePrograms = refreshedCatalog,
-                    lastFeedCheckTimeMillis = feedPrefs.getLastCheckTime(),
-                    lastFeedUpdatedTimeMillis = feedPrefs.getLastUpdatedTime(),
-                    nextFeedCheckMillis = FeedSyncScheduler.computeNextScheduledCheckMillis(getApplication()),
-                    lastCheckReport = feedPrefs.getLastCheckReport(),
-                    feedCheckHistory = feedPrefs.getCheckHistory(),
-                    installedTimetableVersion = feedPrefs.getInstalledVersion(FeedKind.TIMETABLE),
-                    installedFaVersion = feedPrefs.getInstalledVersion(FeedKind.FA),
-                    installedNoClassVersion = feedPrefs.getInstalledVersion(FeedKind.NOCLASS)
+            _uiState.update { it.copy(isPullRefreshing = true, isCheckingFeeds = true) }
+            try {
+                val outcome = feedOrchestrator.checkForUpdates(
+                    programId = _uiState.value.selectedProgramId,
+                    batchCode = _uiState.value.selectedBuiltInBatch,
+                    isManual = false,
+                    trigger = CheckTrigger.APP_OPENED
                 )
-            }
-            refreshCachedFeedUiState()
-            when (outcome) {
-                is FeedCheckOutcome.NeedsConfirmation -> {
-                    if (outcome.newAnnouncementItems.isNotEmpty()) {
-                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
-                            getApplication(),
-                            outcome.newAnnouncementItems
-                        )
-                    } else if (outcome.newUnreadAnnouncements > 0) {
-                        ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
-                            getApplication(),
-                            outcome.newUnreadAnnouncements
-                        )
+                pullRefreshCoordinator.recordCompletedCheck(outcome)
+                val refreshedCatalog = feedOrchestrator.loadCachedPrograms()
+                _uiState.update {
+                    it.copy(
+                        availablePrograms = refreshedCatalog,
+                        lastFeedCheckTimeMillis = feedPrefs.getLastCheckTime(),
+                        lastFeedUpdatedTimeMillis = feedPrefs.getLastUpdatedTime(),
+                        nextFeedCheckMillis = FeedSyncScheduler.computeNextScheduledCheckMillis(getApplication()),
+                        lastCheckReport = feedPrefs.getLastCheckReport(),
+                        feedCheckHistory = feedPrefs.getCheckHistory(),
+                        installedTimetableVersion = feedPrefs.getInstalledVersion(FeedKind.TIMETABLE),
+                        installedFaVersion = feedPrefs.getInstalledVersion(FeedKind.FA),
+                        installedNoClassVersion = feedPrefs.getInstalledVersion(FeedKind.NOCLASS)
+                    )
+                }
+                refreshCachedFeedUiState()
+                when (outcome) {
+                    is FeedCheckOutcome.NeedsConfirmation -> {
+                        if (outcome.newAnnouncementItems.isNotEmpty()) {
+                            ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                                getApplication(),
+                                outcome.newAnnouncementItems
+                            )
+                        } else if (outcome.newUnreadAnnouncements > 0) {
+                            ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
+                                getApplication(),
+                                outcome.newUnreadAnnouncements
+                            )
+                        }
+                        if (outcome.assignmentChanges > 0) {
+                            withContext(Dispatchers.IO) {
+                                ReminderScheduler.rescheduleFromStorage(getApplication())
+                            }
+                        }
+                        _uiState.update { it.copy(pendingFeedProposal = outcome.proposal) }
                     }
-                    if (outcome.assignmentChanges > 0) {
-                        withContext(Dispatchers.IO) {
-                            ReminderScheduler.rescheduleFromStorage(getApplication())
+                    is FeedCheckOutcome.AppliedSilently -> {
+                        if (outcome.newAnnouncementItems.isNotEmpty()) {
+                            ClassTrackAlarmReceiver.postAnnouncementNotifications(
+                                getApplication(),
+                                outcome.newAnnouncementItems
+                            )
+                        } else if (outcome.newUnreadAnnouncements > 0) {
+                            ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
+                                getApplication(),
+                                outcome.newUnreadAnnouncements
+                            )
+                        }
+                        if (outcome.timetableChanges > 0) {
+                            ClassTrackAlarmReceiver.postScheduleChangeDigestIfNeeded(
+                                getApplication(),
+                                _uiState.value.selectedBuiltInBatch
+                            )
+                        }
+                        if (outcome.assignmentChanges > 0 || outcome.timetableChanges > 0) {
+                            withContext(Dispatchers.IO) {
+                                ReminderScheduler.rescheduleFromStorage(getApplication())
+                            }
+                        }
+                        if (outcome.totalChanges > 0) {
+                            val prefix = if (outcome.timetableChanges > 0) "Timetable updated" else "Updated"
+                            showNotice("$prefix: ${outcome.summaryText}")
                         }
                     }
-                    _uiState.update { it.copy(pendingFeedProposal = outcome.proposal) }
+                    is FeedCheckOutcome.Error -> {
+                        showNotice("Couldn't check for updates")
+                    }
+                    FeedCheckOutcome.UpToDate,
+                    FeedCheckOutcome.NotConfigured,
+                    FeedCheckOutcome.Skipped -> Unit
                 }
-                is FeedCheckOutcome.AppliedSilently -> {
-                    if (outcome.newAnnouncementItems.isNotEmpty()) {
-                        ClassTrackAlarmReceiver.postAnnouncementNotifications(
-                            getApplication(),
-                            outcome.newAnnouncementItems
-                        )
-                    } else if (outcome.newUnreadAnnouncements > 0) {
-                        ClassTrackAlarmReceiver.postAnnouncementSummaryNotification(
-                            getApplication(),
-                            outcome.newUnreadAnnouncements
-                        )
-                    }
-                    if (outcome.timetableChanges > 0) {
-                        ClassTrackAlarmReceiver.postScheduleChangeDigestIfNeeded(
-                            getApplication(),
-                            _uiState.value.selectedBuiltInBatch
-                        )
-                    }
-                    if (outcome.assignmentChanges > 0 || outcome.timetableChanges > 0) {
-                        withContext(Dispatchers.IO) {
-                            ReminderScheduler.rescheduleFromStorage(getApplication())
-                        }
-                    }
-                    if (outcome.totalChanges > 0) {
-                        val prefix = if (outcome.timetableChanges > 0) "Timetable updated" else "Updated"
-                        showNotice("$prefix: ${outcome.summaryText}")
-                    }
-                }
-                else -> Unit
+                WidgetScheduler.triggerRefreshAsync(getApplication())
+            } finally {
+                _uiState.update { it.copy(isPullRefreshing = false, isCheckingFeeds = false) }
             }
-            WidgetScheduler.triggerRefreshAsync(getApplication())
         }
     }
 

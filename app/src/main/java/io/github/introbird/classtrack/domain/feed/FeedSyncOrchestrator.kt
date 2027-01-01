@@ -1023,7 +1023,7 @@ class FeedSyncOrchestrator(
                         )
                     )
                 )
-                return@withContext if (isInteractive) {
+                return@withContext if (isInteractive || trigger == CheckTrigger.APP_OPENED) {
                     FeedCheckOutcome.Error(
                         message = plainReason,
                         isOffline = manifestDownload.isNetworkError
@@ -1043,11 +1043,13 @@ class FeedSyncOrchestrator(
         var parseMs = System.currentTimeMillis() - manifestParseStart
 
         if (manifest.programs.isEmpty() && manifest.feeds.isEmpty()) {
+            val failedAt = System.currentTimeMillis()
             val reason = manifest.errors.firstOrNull() ?: "Unexpected file format"
             val meta = manifestDownload.metadata
+            feedPrefs.setLastFailedCheckTime(failedAt)
             feedPrefs.saveLastCheckReport(
                 FeedCheckReport(
-                    checkedAtMillis = now,
+                    checkedAtMillis = failedAt,
                     triggerLabel = triggerLabel,
                     summaryLine = reason,
                     entries = listOf(
@@ -1064,11 +1066,11 @@ class FeedSyncOrchestrator(
                     timingsMs = StageTimingsMs(
                         fetchMs = fetchMs,
                         parseMs = parseMs,
-                        totalMs = System.currentTimeMillis() - totalStart
+                        totalMs = failedAt - totalStart
                     )
                 )
             )
-            return@withContext if (isInteractive) {
+            return@withContext if (isInteractive || trigger == CheckTrigger.APP_OPENED) {
                 FeedCheckOutcome.Error(message = reason, isOffline = false)
             } else {
                 FeedCheckOutcome.Skipped
@@ -1148,10 +1150,12 @@ class FeedSyncOrchestrator(
                             outcome = "Failed: ${res.errorReason}"
                         )
                     )
+                    val failedAt = System.currentTimeMillis()
                     val errorMsg = "${entry.displayName} feed failed: ${res.errorReason}"
+                    feedPrefs.setLastFailedCheckTime(failedAt)
                     feedPrefs.saveLastCheckReport(
                         FeedCheckReport(
-                            checkedAtMillis = now,
+                            checkedAtMillis = failedAt,
                             triggerLabel = triggerLabel,
                             summaryLine = if (res.isOffline) "Couldn't reach the server" else errorMsg,
                             manifestWarnings = manifestWarnings,
@@ -1159,7 +1163,7 @@ class FeedSyncOrchestrator(
                             timingsMs = StageTimingsMs(
                                 fetchMs = fetchMs,
                                 parseMs = parseMs,
-                                totalMs = System.currentTimeMillis() - totalStart
+                                totalMs = failedAt - totalStart
                             )
                         )
                     )
@@ -1597,10 +1601,12 @@ class FeedSyncOrchestrator(
         parseMs += (System.currentTimeMillis() - feedParseStart)
 
         if (parsedContainer == null || scheduleLimitError != null) {
+            val failedAt = System.currentTimeMillis()
             val errMsg = scheduleLimitError ?: "Feed row limit exceeded"
+            feedPrefs.setLastFailedCheckTime(failedAt)
             feedPrefs.saveLastCheckReport(
                 FeedCheckReport(
-                    checkedAtMillis = now,
+                    checkedAtMillis = failedAt,
                     triggerLabel = triggerLabel,
                     summaryLine = errMsg,
                     manifestWarnings = manifestWarnings,
@@ -1608,7 +1614,7 @@ class FeedSyncOrchestrator(
                     timingsMs = StageTimingsMs(
                         fetchMs = fetchMs,
                         parseMs = parseMs,
-                        totalMs = System.currentTimeMillis() - totalStart
+                        totalMs = failedAt - totalStart
                     )
                 )
             )
